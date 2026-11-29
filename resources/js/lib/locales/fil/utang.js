@@ -47,4 +47,25 @@ export default {
   'Date': 'Petsa',
   'e.g. partial payment': 'Hal. partial na bayad',
   'Enter the payment amount.': 'Ilagay ang halaga ng bayad.',
+
+  // Payments, tags, reminders, void
+  'Record payment': 'I-record ang bayad',
+  'Customer': 'Customer',
+  'Pay full {amount}': 'Bayaran lahat ng {amount}',
+  'Nobody owes anything right now.': 'Walang may utang ngayon.',
+  'Utang:': 'Utang:',
+  'After this:': 'Pagkatapos nito:',
+  'Customer tag': 'Tag ng customer',
+  'No tag': 'Walang tag',
+  'Trusted': 'Pinagkakatiwalaan',
+  'Watch': 'Bantayan',
+  'Copy reminder': 'Kopyahin ang paalala',
+  'Copied': 'Nakopya',
+  'Text': 'I-text',
+  'Void': 'I-void',
+  'Void this utang?': 'I-void ang utang na ito?',
+  'Void this payment?': 'I-void ang bayad na ito?',
+  '{amount} on {date} will be removed from the ledger. This cannot be undone.':
+    'Mabubura sa ledger ang {amount} noong {date}. Hindi na ito maibabalik.',
+  'From a sale — void the sale instead': 'Galing sa sale — i-void ang sale',
 }

@@ -6,7 +6,6 @@ import { ShoppingBag, HandCoins, Boxes, ReceiptText, Wallet, ChevronRight, Spark
 import AppLayout from '@/Layouts/AppLayout.vue'
 import BarChart from '@/Components/Charts/BarChart.vue'
 import EmptyState from '@/Components/EmptyState.vue'
-import Toaster from '@/Components/Toaster.vue'
 import { peso, paymentLabel, paymentColor, friendlyDateTime, greeting } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
@@ -32,8 +31,6 @@ const cards = [
 <template>
   <Head :title="t('Home')" />
   <AppLayout>
-    <Toaster />
-
     <header>
       <h1 class="text-xl font-bold text-forest-dark">{{ greeting() }}, {{ firstName }}! 👋</h1>
       <p class="text-sm text-forest-muted">{{ $page.props.business.name }}</p>
@@ -47,16 +44,16 @@ const cards = [
         :href="c.href ?? '#'"
         class="rounded-2xl border border-warm bg-white p-4 shadow-card transition-colors duration-150 hover:border-forest/40"
       >
-        <span class="grid h-9 w-9 place-items-center rounded-xl" :class="c.tint"><component :is="c.icon" class="h-4.5 w-4.5" /></span>
+        <span class="grid h-9 w-9 place-items-center rounded-xl" :class="c.tint"><component :is="c.icon" class="h-[18px] w-[18px]" /></span>
         <div class="mt-3 text-[11px] font-semibold uppercase tracking-wide text-stone-500">{{ t(c.label) }}</div>
-        <div class="text-peso text-2xl text-forest-dark">{{ c.value }}</div>
+        <div class="text-peso break-words text-xl text-forest-dark sm:text-2xl">{{ c.value }}</div>
         <div class="text-[11px] text-forest-muted">{{ t(c.sub, c.subParams) }}</div>
       </component>
     </section>
 
     <section class="mt-3 grid grid-cols-4 gap-3">
       <Link v-for="q in quick" :key="q.label" :href="q.href" class="flex flex-col items-center gap-1.5 rounded-2xl border border-warm bg-white p-3 shadow-card transition-colors hover:border-mango/60 active:scale-[0.98]">
-        <span class="grid h-9 w-9 place-items-center rounded-full bg-mango/15 text-mango"><component :is="q.icon" class="h-4.5 w-4.5" /></span>
+        <span class="grid h-9 w-9 place-items-center rounded-full bg-mango/15 text-mango"><component :is="q.icon" class="h-[18px] w-[18px]" /></span>
         <span class="text-[11px] font-bold text-forest-dark">{{ t(q.label) }}</span>
       </Link>
     </section>

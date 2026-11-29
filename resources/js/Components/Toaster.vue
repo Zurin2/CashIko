@@ -9,7 +9,7 @@ const kind = ref('success')
 let timer = null
 
 watch(
-  () => [page.props.flash.success, page.props.flash.error],
+  () => [page.props.flash?.success, page.props.flash?.error],
   ([success, error]) => {
     if (success) { kind.value = 'success'; msg.value = success }
     if (error) { kind.value = 'error'; msg.value = error }
@@ -18,7 +18,9 @@ watch(
       clearTimeout(timer)
       timer = setTimeout(() => (show.value = false), 3800)
     }
-  }
+  },
+  // A redirect renders the new page with flash already set — fire on mount too.
+  { immediate: true }
 )
 </script>
 
@@ -32,7 +34,7 @@ watch(
     >
       <div
         v-if="show"
-        class="fixed bottom-20 left-1/2 z-[60] w-[min(90vw,420px)] -translate-x-1/2 rounded-2xl px-4 py-3 shadow-cardlg md:bottom-6 print-hide"
+        class="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-[60] w-[min(90vw,420px)] -translate-x-1/2 rounded-2xl px-4 py-3 shadow-cardlg lg:bottom-6 print-hide"
         :class="kind === 'success' ? 'bg-forest text-white' : 'bg-red-600 text-white'"
         role="status"
       >

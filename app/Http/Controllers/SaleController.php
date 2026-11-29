@@ -73,12 +73,12 @@ class SaleController extends Controller
             ]),
             'filters' => ['range' => $range, 'payment' => $payment ?: 'all'],
             'methods' => tap($business)->ensurePaymentMethods()
-                ->paymentMethods()->where('is_active', true)->get()->map(fn ($m) => [
+                ->paymentMethods()->where('is_active', true)->orderBy('sort')->get()->map(fn ($m) => [
                     'code' => $m->code,
                     'label' => $m->label,
                     'account_name' => $m->account_name,
                     'account_number' => $m->account_number,
-                    'qr_url' => Photo::signedUrl($m->qr_path, 30),
+                    'qr_url' => $m->qrUrl(),
                 ]),
         ]);
     }

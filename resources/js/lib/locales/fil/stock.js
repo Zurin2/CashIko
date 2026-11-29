@@ -31,7 +31,12 @@ export default {
   'e.g. Lucky Me Pancit Canton': 'Hal. Lucky Me Pancit Canton',
   'Category': 'Category',
   '+ Custom category': '+ Custom category',
+  '+ New category': '+ Bagong category',
+  'Category name': 'Pangalan ng category',
   'Unit': 'Unit',
+  '+ New unit': '+ Bagong unit',
+  'e.g. tubo, tray': 'Hal. tubo, tray',
+  'Type a custom unit.': 'I-type ang custom unit.',
   'Cost price': 'Presyo ng puhunan',
   'Selling price': 'Presyo ng benta',
   'Quantity': 'Dami',
@@ -54,4 +59,25 @@ export default {
   'Delete {name}?': 'Burahin ang {name}?',
   'Enter the quantity to add.': 'Ilagay ang dami ng idadagdag.',
   'Enter the new cost price.': 'Ilagay ang bagong cost price.',
+
+  // Categories & units
+  'Categories & units': 'Mga category at unit',
+  'Categories': 'Mga category',
+  'Units': 'Mga unit',
+  'These are the choices offered when adding a product. Renaming updates every product that uses the old name.':
+    'Ito ang mga pagpipilian kapag nagdadagdag ng product. Kapag pinalitan ang pangalan, maa-update ang lahat ng product na gumagamit nito.',
+  'e.g. Frozen': 'Hal. Frozen',
+  'Add': 'Idagdag',
+  'Rename': 'Palitan ang pangalan',
+  '{count} in use': '{count} ang gumagamit',
+  'In use — rename it instead': 'Ginagamit pa — palitan na lang ang pangalan',
+  'Nothing here yet.': 'Wala pa dito.',
+  'Remove category?': 'Alisin ang category?',
+  'Remove unit?': 'Alisin ang unit?',
+  '{name} will no longer be offered when adding products.': 'Hindi na io-offer ang {name} kapag nagdadagdag ng product.',
+  'Delete product?': 'Burahin ang product?',
+  '{name} and its stock history entry will be removed. This cannot be undone.':
+    'Mabubura ang {name} at ang stock history entry nito. Hindi na ito maibabalik.',
+  'Confirm': 'Kumpirmahin',
+  'Working…': 'Ginagawa…',
 }

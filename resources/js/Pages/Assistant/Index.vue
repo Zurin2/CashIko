@@ -5,6 +5,7 @@ import { Head, router } from '@inertiajs/vue3'
 import { Sparkles, Send, Mic, Trash2 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import EmptyState from '@/Components/EmptyState.vue'
+import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import Toaster from '@/Components/Toaster.vue'
 import { peso } from '@/lib/format'
 import { t } from '@/lib/i18n'
@@ -61,10 +62,16 @@ const ask = (question) => {
   })
 }
 
-const clear = () => {
-  if (!confirm(t('Clear chat history?'))) return
-  router.post(route('assistant.clear'), {}, { onSuccess: () => (list.value = []), only: ['messages'] })
-}
+const pending = ref(null)
+const runPending = () => { pending.value?.run?.(); pending.value = null }
+
+const clear = () =>
+  (pending.value = {
+    title: t('Clear chat?'),
+    message: t('Clear chat history?'),
+    confirmLabel: t('Clear'),
+    run: () => router.post(route('assistant.clear'), {}, { onSuccess: () => (list.value = []), only: ['messages'] }),
+  })
 
 const visible = computed(() => list.value.filter((m) => m.id !== 'loading' || m.content === '__loading__'))
 </script>
@@ -73,14 +80,14 @@ const visible = computed(() => list.value.filter((m) => m.id !== 'loading' || m.
   <Head :title="t('Ask CashIko')" />
   <AppLayout>
     <Toaster />
-    <div class="mx-auto flex h-[calc(100vh-11rem)] flex-col md:max-w-2xl">
+    <div class="mx-auto flex h-[calc(100dvh-11rem)] flex-col md:max-w-2xl">
       <header class="mb-3 flex items-center gap-3">
         <span class="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-mango to-forest text-white"><Sparkles class="h-5 w-5" /></span>
         <span class="flex-1">
           <span class="block font-bold text-forest-dark">{{ t('Ask CashIko') }}</span>
           <span class="block text-[11px] text-forest-muted">{{ t('AI business assistant') }}</span>
         </span>
-        <button class="tap-target grid place-items-center text-stone-400 hover:text-red-600" @click="clear" :aria-label="t('Clear chat')"><Trash2 class="h-4.5 w-4.5" /></button>
+        <button class="tap-target grid place-items-center text-stone-400 hover:text-red-600" @click="clear" :aria-label="t('Clear chat')"><Trash2 class="h-[18px] w-[18px]" /></button>
       </header>
 
       <div ref="body" class="flex-1 space-y-2.5 overflow-y-auto pr-1">
@@ -110,8 +117,17 @@ const visible = computed(() => list.value.filter((m) => m.id !== 'loading' || m.
           @keydown.enter.exact.prevent="ask()"
         />
         <button type="button" class="tap-target grid place-items-center text-stone-300" disabled :title="t('Voice — coming soon')"><Mic class="h-5 w-5" /></button>
-        <button type="submit" class="tap-target grid h-11 w-11 place-items-center rounded-xl bg-forest text-white active:scale-95 disabled:opacity-40" :disabled="sending"><Send class="h-4.5 w-4.5" /></button>
+        <button type="submit" class="tap-target grid h-11 w-11 place-items-center rounded-xl bg-forest text-white active:scale-95 disabled:opacity-40" :disabled="sending"><Send class="h-[18px] w-[18px]" /></button>
       </form>
     </div>
+
+    <ConfirmDialog
+      :open="!!pending"
+      :title="pending?.title"
+      :message="pending?.message"
+      :confirm-label="pending?.confirmLabel"
+      @confirm="runPending"
+      @cancel="pending = null"
+    />
   </AppLayout>
 </template>

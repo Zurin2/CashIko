@@ -64,11 +64,6 @@ class Business extends Model
         return $this->hasMany(StockMovement::class);
     }
 
-    public function reminders()
-    {
-        return $this->hasMany(Reminder::class);
-    }
-
     public function chatMessages()
     {
         return $this->hasMany(ChatMessage::class);
@@ -77,6 +72,11 @@ class Business extends Model
     public function paymentMethods()
     {
         return $this->hasMany(PaymentMethod::class)->orderBy('sort');
+    }
+
+    public function stockOptions()
+    {
+        return $this->hasMany(StockOption::class);
     }
 
     /** Ensure the default paid-methods exist (idempotent). Utang is a debt record, not a method. */

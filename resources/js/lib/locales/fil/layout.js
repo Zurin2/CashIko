@@ -31,4 +31,5 @@ export default {
   'Close': 'Isara',
   'All Branches': 'Lahat ng Branch',
   '(Inactive)': '(Hindi Aktibo)',
+  'Add': 'Magdagdag',
 }

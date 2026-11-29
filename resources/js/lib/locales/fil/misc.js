@@ -4,11 +4,18 @@ export default {
   'AI business assistant': 'AI business assistant',
   'Clear chat': 'Burahin ang chat',
   'Clear chat history?': 'Burahin ang chat history?',
+  'Clear chat?': 'Burahin ang chat?',
+  'Clear': 'Burahin',
   'Thinking…': 'Nag-iisip…',
   'Ask about your business…': 'Magtanong tungkol sa negosyo mo…',
   'Voice — coming soon': 'Voice — malapit na',
 
   // More
   'Logging out…': 'Naglo-log out…',
-  'CashIko v1 · the business companion for Pinoy microbusinesses': 'CashIko v1 · kasama ng Pinoy microbusiness',
+  'PREMIUM': 'PREMIUM',
+  'BASIC': 'BASIC',
+
+  // More hub
+  'Money': 'Pera',
+  'Business': 'Negosyo',
 }

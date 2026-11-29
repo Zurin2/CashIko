@@ -285,4 +285,173 @@ class CashIkoFlowTest extends TestCase
             ->assertRedirect('/settings');
         $this->assertDatabaseMissing('payment_methods', ['id' => $custom->id]);
     }
+
+    /** A hand-typed utang can be voided; a POS-linked one cannot (void the sale). */
+    public function test_utang_entries_can_be_voided_except_sale_linked_ones(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->from('/utang')->post('/utang', [
+            'new_customer' => ['name' => 'Mang Tomas', 'tag' => 'trusted'],
+            'amount' => 150,
+        ])->assertRedirect('/utang');
+
+        $customer = $business->customers()->where('name', 'Mang Tomas')->firstOrFail();
+        $this->assertSame('trusted', $customer->tag);
+
+        $entry = $business->utangEntries()->where('customer_id', $customer->id)->firstOrFail();
+        $this->actingAs($owner)->from('/utang')->post("/utang/{$entry->id}/void")->assertRedirect('/utang');
+        $this->assertDatabaseMissing('utang_entries', ['id' => $entry->id]);
+
+        // A credit sale stays owned by its sale — voiding the row alone would
+        // leave the stock decremented with no debt to show for it.
+        $product = $business->products()->where('quantity', '>', 1)->first();
+        $this->actingAs($owner)->post('/sales', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            'payment_type' => 'utang',
+            'new_customer' => ['name' => 'Aling Rosa'],
+        ])->assertRedirect('/sales');
+
+        $saleEntry = $business->utangEntries()
+            ->where('customer_name', 'Aling Rosa')->whereNotNull('sale_id')->firstOrFail();
+
+        $this->actingAs($owner)->from('/utang')->post("/utang/{$saleEntry->id}/void")
+            ->assertRedirect('/utang')
+            ->assertSessionHas('error');
+        $this->assertDatabaseHas('utang_entries', ['id' => $saleEntry->id]);
+    }
+
+    public function test_voiding_a_payment_removes_its_credit(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->from('/utang')->post('/utang', [
+            'new_customer' => ['name' => 'Nena'],
+            'amount' => 200,
+        ])->assertRedirect('/utang');
+
+        $customer = $business->customers()->where('name', 'Nena')->firstOrFail();
+
+        $this->actingAs($owner)->from('/utang')->post('/utang/payment', [
+            'customer_id' => $customer->id,
+            'amount' => 50,
+            'date' => now()->toDateString(),
+        ])->assertRedirect('/utang');
+
+        $payment = $business->utangEntries()->where('type', 'payment')->firstOrFail();
+        $this->actingAs($owner)->from('/utang')->post("/utang/{$payment->id}/void")->assertRedirect('/utang');
+
+        $balance = $business->utangEntries()->where('customer_id', $customer->id)->get()
+            ->reduce(fn ($a, $e) => $a + ($e->type === 'utang' ? $e->amount : -$e->amount));
+
+        $this->assertEqualsWithDelta(200.0, (float) $balance, 0.001);
+    }
+
+    /** The Utang page carries the tag and the sale flag its rows need to render. */
+    public function test_utang_page_payload_carries_tags_and_sale_flags(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $product = $business->products()->where('quantity', '>', 1)->first();
+        $this->actingAs($owner)->post('/sales', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            'payment_type' => 'utang',
+            'new_customer' => ['name' => 'Ka Dodong'],
+        ])->assertRedirect('/sales');
+
+        $this->actingAs($owner)->get('/utang')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Utang/Index')
+                ->where('customers.0.name', 'Ka Dodong')
+                ->where('customers.0.tag', 'none')
+                ->where('entries.0.from_sale', true)
+                ->has('totals.outstanding')
+            );
+    }
+
+    /** Categories and units are owner-managed lists, seeded on first visit. */
+    public function test_stock_page_seeds_and_lists_categories_and_units(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->get('/stock')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Stock/Index')
+                ->has('categories')
+                ->has('units')
+                ->where('categories.0.used', 0)
+            );
+
+        // Presets plus whatever the fixtures already used.
+        $this->assertGreaterThan(0, $business->stockOptions()->where('type', 'category')->count());
+        $this->assertTrue($business->stockOptions()->where('type', 'unit')->where('name', 'sachet')->exists());
+    }
+
+    public function test_renaming_a_term_rewrites_the_products_using_it(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->post('/stock-options', ['type' => 'category', 'name' => 'Pantry'])
+            ->assertRedirect();
+
+        $term = $business->stockOptions()->where('name', 'Pantry')->firstOrFail();
+        $business->products()->update(['category' => 'Pantry']);
+
+        $this->actingAs($owner)->put("/stock-options/{$term->id}", ['name' => 'Dry goods'])
+            ->assertRedirect();
+
+        $this->assertSame(3, $business->products()->where('category', 'Dry goods')->count());
+        $this->assertSame(0, $business->products()->where('category', 'Pantry')->count());
+    }
+
+    public function test_a_term_still_in_use_cannot_be_deleted(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->get('/stock'); // seeds the lists
+        $term = $business->stockOptions()->where('type', 'unit')->where('name', 'pcs')->firstOrFail();
+
+        $this->actingAs($owner)->delete("/stock-options/{$term->id}")
+            ->assertRedirect()
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('stock_options', ['id' => $term->id]);
+
+        // An unused term goes quietly.
+        $this->actingAs($owner)->post('/stock-options', ['type' => 'unit', 'name' => 'tray']);
+        $unused = $business->stockOptions()->where('name', 'tray')->firstOrFail();
+        $this->actingAs($owner)->delete("/stock-options/{$unused->id}")->assertRedirect();
+        $this->assertDatabaseMissing('stock_options', ['id' => $unused->id]);
+    }
+
+    /** Dead stock needs 30 days with no sale — measured from the last sale, or creation. */
+    public function test_dead_stock_only_starts_thirty_days_after_creation_or_last_sale(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $stale = $business->products()->where('name', 'Kape 3-in-1')->firstOrFail();
+        $stale->forceFill(['created_at' => now()->subDays(40), 'last_sold_at' => null])->save();
+
+        $fresh = $business->products()->where('name', 'Sabon Bar')->firstOrFail();
+        $fresh->forceFill(['created_at' => now()->subDay(), 'last_sold_at' => null])->save();
+
+        $soldYesterday = $business->products()->where('name', 'Coke 1.5L')->firstOrFail();
+        $soldYesterday->forceFill(['created_at' => now()->subDays(90), 'last_sold_at' => now()->subDay()])->save();
+
+        $this->actingAs($owner)->get('/stock?status=dead')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('products.0.name', 'Kape 3-in-1')
+                ->has('products', 1)
+            );
+    }
 }

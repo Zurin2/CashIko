@@ -65,7 +65,7 @@ const finish = () => {
 
 <template>
   <Head title="Onboarding" />
-  <div class="mx-auto min-h-screen flex max-w-[460px] flex-col px-5 py-8">
+  <div class="mx-auto flex min-h-dvh max-w-[460px] flex-col px-5 py-8">
     <div class="mb-6">
       <div class="mb-3 flex items-center gap-2">
         <img src="/images/cashiko-icon.svg" alt="CashIko" class="h-8 w-auto" draggable="false" />

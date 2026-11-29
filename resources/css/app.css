@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -12,32 +10,44 @@
     --mango: hsl(26 88% 56%);
 }
 
+html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+}
+
 body {
     background-color: hsl(44 43% 96.5%);
     color: hsl(150 18% 14%);
     font-feature-settings: 'tnum' 1;
 }
 
-/* Standard form control: 44px tall, rounded, bordered, focus ring. */
-.input {
-    @apply flex h-11 w-full rounded-xl border border-warm bg-white px-3 text-[15px] text-forest-dark placeholder-stone-400 outline-none transition-colors duration-150 focus:border-forest focus:ring-2 focus:ring-forest/30;
-}
+/* Component classes live in the components layer so utilities can override them.
+   Outside a layer they are emitted after @tailwind utilities, which silently
+   kills every non-`!` override (`w-auto`, `pl-9`, `text-xs`, `py-0`). */
+@layer components {
+    /* Standard form control: 44px tall, rounded, bordered, focus ring.
+       16px minimum — iOS zooms the viewport on focus below it. */
+    .input {
+        @apply flex h-11 w-full rounded-xl border border-warm bg-white px-3 text-[16px] text-forest-dark placeholder-stone-400 outline-none transition-colors duration-150 focus:border-forest focus:ring-2 focus:ring-forest/30;
+    }
 
-select.input {
-    @apply appearance-none pr-8 bg-no-repeat bg-right;
-    background-image: none;
-}
+    select.input {
+        @apply appearance-none pr-8 bg-no-repeat bg-right;
+        background-image: none;
+    }
 
-.chip {
-    @apply inline-flex min-w-max items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors duration-150 border;
-}
+    /* 44px minimum: the primary filter control on every list screen. */
+    .chip {
+        @apply inline-flex min-h-[44px] min-w-max items-center gap-1 rounded-full px-3.5 text-xs font-semibold transition-colors duration-150 border;
+    }
 
-.chip-active {
-    @apply bg-forest text-white border-forest;
-}
+    .chip-active {
+        @apply bg-forest text-white border-forest;
+    }
 
-.chip-idle {
-    @apply bg-white text-forest-dark border-warm hover:border-forest/60;
+    .chip-idle {
+        @apply bg-white text-forest-dark border-warm hover:border-forest/60;
+    }
 }
 
 /* Sustainable focus rings everywhere (offset for warm background). */
@@ -51,6 +61,33 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .tap-target { min-height: 44px; min-width: 44px; }
     .text-peso { @apply font-bold tabular-nums; }
+
+    /* Legibility floor: nothing renders below 11px on a phone at arm's length. */
+    .text-\[9px\], .text-\[10px\] { font-size: 11px; }
+
+    /* Staggered entrance for list screens: `--i` is the item index. */
+    @keyframes rise {
+        from { opacity: 0; transform: translateY(10px); }
+        to   { opacity: 1; transform: none; }
+    }
+
+    .rise {
+        animation: rise 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+        animation-delay: calc(var(--i, 0) * 55ms);
+    }
+}
+
+/* Touch floor: h-9/h-10 controls are 36–43px, under the 44px minimum. */
+button { min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-delay: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 
 @media print {

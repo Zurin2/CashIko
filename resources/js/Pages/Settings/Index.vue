@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import { Plus, QrCode, RefreshCcw, ShieldCheck, LogOut, Trash2 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
+import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import FormErrors from '@/Components/FormErrors.vue'
 import Toaster from '@/Components/Toaster.vue'
 import { PH_CITIES, PH_RURAL } from '@/lib/locations'
@@ -44,11 +45,27 @@ const save = () => {
   })
 }
 
-const resetAll = () => {
-  if (!confirm(t('Reset ALL data? This deletes every record including the business. This cannot be undone.'))) return
-  if (!confirm(t('Last confirmation — delete everything?'))) return
-  router.post(route('data.reset'), {})
+const pending = ref(null)
+/* Clear first, then run: the reset flow chains a second confirmation. */
+const runPending = () => {
+  const job = pending.value?.run
+  pending.value = null
+  job?.()
 }
+
+const resetAll = () =>
+  (pending.value = {
+    title: t('Reset ALL data?'),
+    message: t('This deletes every record including the business. This cannot be undone.'),
+    confirmLabel: t('Continue'),
+    run: () =>
+      (pending.value = {
+        title: t('Last confirmation'),
+        message: t('Delete everything?'),
+        confirmLabel: t('Delete everything'),
+        run: () => router.post(route('data.reset'), {}),
+      }),
+  })
 
 const logout = () => router.post(route('logout'))
 
@@ -97,10 +114,13 @@ const addMethod = () => {
   })
 }
 
-const removeMethod = (m) => {
-  if (!confirm(t('Delete {name}?', { name: m.label }))) return
-  router.delete(route('settings.payment-methods.destroy', m.id))
-}
+const removeMethod = (m) =>
+  (pending.value = {
+    title: t('Delete payment method?'),
+    message: t('Delete {name}?', { name: m.label }),
+    confirmLabel: t('Delete'),
+    run: () => router.delete(route('settings.payment-methods.destroy', m.id)),
+  })
 
 </script>
 
@@ -195,7 +215,10 @@ const removeMethod = (m) => {
               </div>
               <div class="min-w-0 flex-1">
                 <input class="input !py-1.5 font-bold" v-model="m.label" :aria-label="m.label + ' label'" />
-                <label class="mt-1.5 flex items-center gap-2 text-xs font-semibold text-forest-muted">
+                <span v-if="m.is_cash" class="mt-1.5 inline-flex rounded-full bg-forest/10 px-2 py-0.5 text-[11px] font-bold text-forest">
+                  {{ t('Default · always on') }}
+                </span>
+                <label v-else class="mt-1.5 flex items-center gap-2 text-xs font-semibold text-forest-muted">
                   <input type="checkbox" v-model="m.is_active" class="accent-forest" /> {{ t('Active at POS') }}
                 </label>
               </div>
@@ -212,20 +235,21 @@ const removeMethod = (m) => {
             <div class="mt-2 grid grid-cols-2 gap-2">
               <div>
                 <label class="mb-1 block text-[10px] font-bold uppercase text-forest-muted">{{ t('Account name') }}</label>
-                <input class="input !py-1.5 text-sm" v-model="m.account_name" :placeholder="t('e.g. Juan Dela Cruz')" />
+                <input class="input !py-1.5 text-base" v-model="m.account_name" :placeholder="t('e.g. Juan Dela Cruz')" />
               </div>
               <div>
                 <label class="mb-1 block text-[10px] font-bold uppercase text-forest-muted">{{ t('Account number') }}</label>
-                <input class="input !py-1.5 text-sm" v-model="m.account_number" inputmode="numeric" placeholder="0917…" />
+                <input class="input !py-1.5 text-base" v-model="m.account_number" inputmode="numeric" placeholder="0917…" />
               </div>
             </div>
             <p v-if="methodErrors[m.id]" class="mt-1.5 text-[11px] font-semibold text-red-600">{{ methodErrors[m.id] }}</p>
 
             <div class="mt-2 flex items-center justify-between gap-2">
-              <label class="tap-target inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-forest/30 px-3 py-1.5 text-[11px] font-bold text-forest hover:bg-forest/5">
+              <label v-if="!m.is_cash" class="tap-target inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-forest/30 px-3 py-1.5 text-[11px] font-bold text-forest hover:bg-forest/5">
                 <QrCode class="h-3.5 w-3.5" /> {{ m.qr_url || m._qrPreview ? t('Replace QR') : t('Upload QR') }}
                 <input type="file" accept="image/*" class="hidden" @change="onQrPick(m, $event)" />
               </label>
+              <span v-else class="text-[11px] font-semibold text-forest-muted">{{ t('Cash needs no QR.') }}</span>
               <button
                 class="h-9 rounded-lg bg-forest px-4 text-xs font-bold text-white transition active:scale-95 disabled:opacity-40"
                 :disabled="busy[m.id]"
@@ -262,5 +286,14 @@ const removeMethod = (m) => {
         <LogOut class="h-4 w-4" /> {{ t('Log out') }}
       </button>
     </div>
+
+    <ConfirmDialog
+      :open="!!pending"
+      :title="pending?.title"
+      :message="pending?.message"
+      :confirm-label="pending?.confirmLabel"
+      @confirm="runPending"
+      @cancel="pending = null"
+    />
   </AppLayout>
 </template>

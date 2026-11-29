@@ -13,6 +13,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\StockOptionController;
 use App\Http\Controllers\SuperadminController;
 use App\Http\Controllers\UtangController;
 use Illuminate\Foundation\Application;
@@ -52,12 +53,17 @@ Route::middleware(['auth', 'business'])->group(function () {
     Route::post('/products/{product}/restock', [ProductController::class, 'restock'])->name('products.restock');
     Route::post('/photos', [ProductController::class, 'uploadPhoto'])->name('photos.store');
 
+    // Categories & units (owner-managed terms for the Stock page)
+    Route::post('/stock-options', [StockOptionController::class, 'store'])->name('stock-options.store');
+    Route::put('/stock-options/{option}', [StockOptionController::class, 'update'])->name('stock-options.update');
+    Route::delete('/stock-options/{option}', [StockOptionController::class, 'destroy'])->name('stock-options.destroy');
+
     // Utang (§8.7)
     Route::get('/utang', [UtangController::class, 'index'])->name('utang.index');
     Route::post('/utang', [UtangController::class, 'storeUtang'])->name('utang.store');
     Route::post('/utang/payment', [UtangController::class, 'storePayment'])->name('utang.payment');
+    Route::post('/utang/{entry}/void', [UtangController::class, 'voidEntry'])->name('utang.void');
     Route::post('/customers/{customer}/tag', [UtangController::class, 'setTag'])->name('customers.tag');
-    Route::post('/reminders', [UtangController::class, 'storeReminder'])->name('reminders.store');
 
     // Gastos (§8.8)
     Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');

@@ -16,6 +16,8 @@ export default {
   'Deactivate': 'I-deactivate',
   'Reactivate': 'I-reactivate',
   'Deactivate {name}? Its historical records are never touched.': 'I-deactivate ang {name}? Hindi gagalawin ang mga lumang record nito.',
+  'Deactivate branch?': 'I-deactivate ang branch?',
+  'Deactivate': 'I-deactivate',
 
   'Edit Branch': 'I-edit ang Branch',
   'New Branch': 'Bagong Branch',

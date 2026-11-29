@@ -6,6 +6,7 @@ import { Plus, ReceiptText, Trash2 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import Sheet from '@/Components/Sheet.vue'
+import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import FormErrors from '@/Components/FormErrors.vue'
 import Toaster from '@/Components/Toaster.vue'
 import { peso, friendlyDate, todayISO } from '@/lib/format'
@@ -61,9 +62,16 @@ const save = () => {
   })
 }
 
-const remove = (e) => {
-  if (confirm(t('Delete this expense?'))) router.delete(route('expenses.destroy', e.id), { only: ['expenses', 'total'] })
-}
+const pending = ref(null)
+const runPending = () => { pending.value?.run?.(); pending.value = null }
+
+const remove = (e) =>
+  (pending.value = {
+    title: t('Delete expense?'),
+    message: t('Delete this expense?'),
+    confirmLabel: t('Delete'),
+    run: () => router.delete(route('expenses.destroy', e.id), { only: ['expenses', 'total'] }),
+  })
 
 const label = (e) => e.custom_category || e.category
 
@@ -127,5 +135,14 @@ onMounted(() => {
       <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Note (optional)') }}</label>
       <input class="input" v-model="form.note" :placeholder="t('e.g. half-month electricity bill')" />
     </Sheet>
+
+    <ConfirmDialog
+      :open="!!pending"
+      :title="pending?.title"
+      :message="pending?.message"
+      :confirm-label="pending?.confirmLabel"
+      @confirm="runPending"
+      @cancel="pending = null"
+    />
   </AppLayout>
 </template>

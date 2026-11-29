@@ -24,7 +24,7 @@ const submit = () => {
 <template>
     <Head title="Create account" />
 
-    <div class="relative flex min-h-screen items-center justify-center overflow-x-clip bg-cream px-4 py-10">
+    <div class="relative flex min-h-dvh items-center justify-center overflow-x-clip bg-cream px-4 py-10">
         <!-- floating watermarks (decorative) -->
         <PhilippinePeso class="pointer-events-none absolute left-[7%] top-[26%] h-12 w-12 hidden -rotate-12 text-forest/20 md:block" aria-hidden="true" />
         <Wallet class="pointer-events-none absolute right-[6%] top-[18%] h-12 w-12 hidden rotate-6 text-forest/15 md:block" aria-hidden="true" />
@@ -58,7 +58,7 @@ const submit = () => {
                             required
                             autofocus
                             autocomplete="name"
-                            class="w-full rounded-lg border border-warm/70 px-11 py-3 text-[15px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
+                            class="w-full rounded-lg border border-warm/70 px-11 py-3 text-[16px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
                             placeholder="e.g. Nena"
                         />
                     </div>
@@ -76,7 +76,7 @@ const submit = () => {
                             v-model="form.email"
                             required
                             autocomplete="username"
-                            class="w-full rounded-lg border border-warm/70 px-11 py-3 text-[15px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
+                            class="w-full rounded-lg border border-warm/70 px-11 py-3 text-[16px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
                             placeholder="you@email.ph"
                         />
                     </div>
@@ -94,7 +94,7 @@ const submit = () => {
                             v-model="form.password"
                             required
                             autocomplete="new-password"
-                            class="w-full rounded-lg border border-warm/70 py-3 pl-11 pr-11 text-[15px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
+                            class="w-full rounded-lg border border-warm/70 py-3 pl-11 pr-11 text-[16px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
                             placeholder="8+ characters"
                         />
                         <button
@@ -121,7 +121,7 @@ const submit = () => {
                             v-model="form.password_confirmation"
                             required
                             autocomplete="new-password"
-                            class="w-full rounded-lg border border-warm/70 py-3 pl-11 pr-11 text-[15px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
+                            class="w-full rounded-lg border border-warm/70 py-3 pl-11 pr-11 text-[16px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
                             placeholder="••••••••"
                         />
                         <button

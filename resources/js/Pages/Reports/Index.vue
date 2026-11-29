@@ -8,6 +8,7 @@ import BarChart from '@/Components/Charts/BarChart.vue'
 import LineChart from '@/Components/Charts/LineChart.vue'
 import PaymentPie from '@/Components/Charts/PaymentPie.vue'
 import HBarChart from '@/Components/Charts/HBarChart.vue'
+import Toaster from '@/Components/Toaster.vue'
 import { t } from '@/lib/i18n'
 
 const props = defineProps({
@@ -49,6 +50,7 @@ const print = () => window.print()
 <template>
   <Head :title="t('Reports')" />
   <AppLayout>
+    <Toaster />
     <div class="md:max-w-3xl mx-auto">
       <header class="mb-4 print-hide">
         <h1 class="text-xl font-bold text-forest-dark">{{ t('Reports') }}</h1>

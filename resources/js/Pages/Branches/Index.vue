@@ -6,6 +6,7 @@ import { Plus, Crown, Pencil, Building2, Trash2 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import Sheet from '@/Components/Sheet.vue'
+import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import FormErrors from '@/Components/FormErrors.vue'
 import BarChart from '@/Components/Charts/BarChart.vue'
 import Toaster from '@/Components/Toaster.vue'
@@ -58,10 +59,17 @@ const save = () => {
   })
 }
 
-const remove = (b) => {
-  if (!confirm(t('Deactivate {name}? Its historical records are never touched.', { name: b.name }))) return
-  router.delete(route('branches.destroy', b.id), { only: ['branches'] })
-}
+const remove = (b) =>
+  (pending.value = {
+    title: t('Deactivate branch?'),
+    message: t('Deactivate {name}? Its historical records are never touched.', { name: b.name }),
+    confirmLabel: t('Deactivate'),
+    danger: false,
+    run: () => router.delete(route('branches.destroy', b.id), { only: ['branches'] }),
+  })
+
+const pending = ref(null)
+const runPending = () => { pending.value?.run?.(); pending.value = null }
 
 const toggleActive = (b) =>
   router.post(route('branches.update', b.id), { name: b.name, house_number: b.house_number || null, street: b.street || null, barangay: b.barangay || null, city: b.city || null, is_active: !b.is_active }, { only: ['branches'] })
@@ -151,5 +159,15 @@ const toggleActive = (b) =>
       </div>
       <p class="text-[11px] text-forest-muted">{{ t('Historical records stay intact even if this branch goes inactive.') }}</p>
     </Sheet>
+
+    <ConfirmDialog
+      :open="!!pending"
+      :title="pending?.title"
+      :message="pending?.message"
+      :confirm-label="pending?.confirmLabel"
+      :danger="pending?.danger ?? true"
+      @confirm="runPending"
+      @cancel="pending = null"
+    />
   </AppLayout>
 </template>

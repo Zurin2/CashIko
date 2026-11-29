@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Expense;
 use App\Models\StockMovement;
+use App\Models\StockOption;
 use App\Support\Period;
 use App\Support\Photo;
 use Illuminate\Http\Request;
@@ -16,6 +17,8 @@ class ProductController extends Controller
     public function index(Request $request)
     {
         $business = $request->user()->business;
+        StockOption::ensureDefaults($business);
+
         [$branchId, $fallback] = Period::branch($business, $request->query('branch'));
 
         $search = $request->query('search');
@@ -29,25 +32,28 @@ class ProductController extends Controller
             ->orderBy('name')
             ->get();
 
-        $deadCutoff = now()->subDays(30);
-
-        $products = $products->filter(function ($p) use ($status, $deadCutoff) {
+        $products = $products->filter(function ($p) use ($status) {
             $state = match (true) {
                 $p->quantity <= 0 => 'out',
                 $p->quantity <= $p->low_stock_threshold => 'low',
                 default => 'okay',
             };
-            $dead = $p->quantity > 0 && ($p->last_sold_at === null || $p->last_sold_at->lt($deadCutoff));
 
             return match ($status) {
                 'low' => $state === 'low',
                 'out' => $state === 'out',
-                'dead' => $dead,
+                'dead' => $this->isDeadStock($p),
                 default => true,
             };
         })->values();
 
         $branches = $business->branches()->get();
+
+        /* Usage counts come from every product of the business, not just the
+           filtered view — a term in use in another branch is still in use. */
+        $usage = $business->products()->get(['category', 'unit']);
+        $categoryUse = $usage->whereNotNull('category')->countBy('category');
+        $unitUse = $usage->countBy('unit');
 
         return Inertia::render('Stock/Index', [
             'products' => $products->map(fn ($p) => [
@@ -68,15 +74,48 @@ class ProductController extends Controller
                     $p->quantity <= $p->low_stock_threshold => 'low',
                     default => 'okay',
                 },
-                'is_dead_stock' => $p->quantity > 0 && ($p->last_sold_at === null || $p->last_sold_at->lt($deadCutoff)),
+                'is_dead_stock' => $this->isDeadStock($p),
             ]),
-            'categories' => $business->products()->distinct()->orderBy('category')->pluck('category')->filter()->values(),
+            'categories' => $this->terms($business, StockOption::CATEGORY, $categoryUse),
+            'units' => $this->terms($business, StockOption::UNIT, $unitUse),
             'filters' => [
                 'search' => (string) $search,
                 'status' => $status,
                 'category' => $category,
             ],
         ]);
+    }
+
+    /** Terms of one type, with how many products still use each. */
+    private function terms($business, string $type, $use)
+    {
+        return $business->stockOptions()
+            ->where('type', $type)
+            ->orderBy('name')
+            ->get()
+            ->map(fn ($o) => [
+                'id' => $o->id,
+                'type' => $o->type,
+                'name' => $o->name,
+                'used' => (int) ($use[$o->name] ?? 0),
+            ])
+            ->values();
+    }
+
+    /**
+     * Dead stock = still on the shelf, and 30 days have passed with no sale.
+     * The clock starts at the last sale, or at creation when it never sold —
+     * a product added this morning is not dead yet.
+     */
+    private function isDeadStock($p): bool
+    {
+        if ($p->quantity <= 0) {
+            return false;
+        }
+
+        $anchor = $p->last_sold_at ?? $p->created_at;
+
+        return $anchor !== null && $anchor->lt(now()->subDays(30));
     }
 
     public function store(Request $request)
@@ -86,7 +125,7 @@ class ProductController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:160',
             'category' => 'nullable|string|max:60',
-            'unit' => 'required|in:pcs,pack,bottle,kg,sachet,stick,box,loaf,kilo',
+            'unit' => 'required|string|max:20',
             'quantity' => 'required|numeric|min:0',
             'cost_price' => 'required|numeric|min:0',
             'selling_price' => 'required|numeric|min:0',
@@ -100,6 +139,9 @@ class ProductController extends Controller
         $data['branch_id'] = collect([$data['branch_id'] ?? null, $fallback])->first(fn ($id) => $business->branches()->where('id', $id)->exists()
         );
         $data['low_stock_threshold'] = $data['low_stock_threshold'] ?? $business->low_stock_threshold;
+
+        StockOption::remember($business, StockOption::CATEGORY, $data['category'] ?? null);
+        StockOption::remember($business, StockOption::UNIT, $data['unit']);
 
         $product = $business->products()->create($data);
 
@@ -127,7 +169,7 @@ class ProductController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:160',
             'category' => 'nullable|string|max:60',
-            'unit' => 'required|in:pcs,pack,bottle,kg,sachet,stick,box,loaf,kilo',
+            'unit' => 'required|string|max:20',
             'cost_price' => 'required|numeric|min:0',
             'selling_price' => 'required|numeric|min:0',
             'low_stock_threshold' => 'nullable|integer|min:0',
@@ -140,6 +182,9 @@ class ProductController extends Controller
         $data['branch_id'] = collect([$data['branch_id'] ?? null, $product->branch_id])->first(
             fn ($id) => $id !== null && $business->branches()->where('id', $id)->exists()
         );
+
+        StockOption::remember($business, StockOption::CATEGORY, $data['category'] ?? null);
+        StockOption::remember($business, StockOption::UNIT, $data['unit']);
 
         $product->update($data);
 

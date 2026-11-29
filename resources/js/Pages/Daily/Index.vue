@@ -6,6 +6,7 @@ import { ChevronDown, CalendarDays, Wallet, ReceiptText, HandCoins, ShoppingBag 
 import AppLayout from '@/Layouts/AppLayout.vue'
 import BarChart from '@/Components/Charts/BarChart.vue'
 import EmptyState from '@/Components/EmptyState.vue'
+import Toaster from '@/Components/Toaster.vue'
 import { peso, paymentLabel } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
@@ -20,6 +21,7 @@ const tint = (d) => (d.profit >= 0 ? 'text-emerald-600' : 'text-red-600')
 <template>
   <Head :title="t('Daily Summary')" />
   <AppLayout>
+    <Toaster />
     <div class="md:max-w-3xl mx-auto">
       <header class="mb-4">
         <h1 class="text-xl font-bold text-forest-dark">{{ t('Daily Summary') }}</h1>

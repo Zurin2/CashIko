@@ -1,27 +1,39 @@
 <script setup>
-/** Stock (§8.6): search, chips, product cards, product form, restock sheet. */
+/**
+ * Stock (§8.6): search, chips, product cards, product form, restock sheet,
+ * plus the owner-managed category/unit lists.
+ *
+ * Categories and units are vocabulary, not enums: the page reads them from
+ * `stock_options`, the product form picks from them, and typing a new one
+ * inline adds it to the list. Every destructive action asks in a modal.
+ */
 import { computed, onMounted, ref } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
-import { Plus, Boxes, Search, Pencil, Trash2, PackageOpen, Camera, X as XMark } from 'lucide-vue-next'
+import {
+  Plus, Boxes, Search, Pencil, Trash2, Camera, X as XMark,
+  SlidersHorizontal, Check,
+} from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import Sheet from '@/Components/Sheet.vue'
+import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import FormErrors from '@/Components/FormErrors.vue'
 import BranchSelect from '@/Components/BranchSelect.vue'
 import Toaster from '@/Components/Toaster.vue'
-import { peso, todayISO } from '@/lib/format'
+import { peso } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
 const props = defineProps({
   products: Array,
-  categories: Array,
+  categories: { type: Array, default: () => [] },
+  units: { type: Array, default: () => [] },
   filters: Object,
 })
 
 const branchParam = ref(new URLSearchParams(window.location.search).get('branch') || 'all')
 
-const CATEGORY_PRESETS = ['Drinks', 'Snacks', 'Noodles', 'Pantry', 'Bakery', 'Toiletries', 'Vice', 'Service', 'Other']
-const UNITS = ['pcs', 'pack', 'bottle', 'kg', 'sachet', 'stick', 'box', 'loaf', 'kilo']
+/* Sentinel for the "type a new one" option in the product form. */
+const NEW = '__new__'
 
 const statusChips = [
   { key: 'all', label: t('All') },
@@ -45,7 +57,7 @@ const reload = (extra = {}) =>
       branch: branchParam.value,
       ...extra,
     },
-    { preserveState: true, only: ['products', 'categories', 'filters'] }
+    { preserveState: true, only: ['products', 'categories', 'units', 'filters'] }
   )
 
 const onSearch = () => {
@@ -56,26 +68,51 @@ const onSearch = () => {
 /* Product form state */
 const showProductForm = ref(false)
 const editing = ref(null)
-const form = ref({
-  name: '', category: 'Drinks', unit: 'pcs', quantity: 0, cost_price: '',
-  selling_price: '', low_stock_threshold: 5, branch_id: null, photo_path: null,
-  expiration_date: '', customCategory: '',
-})
+const form = ref({})
 const savingProduct = ref(false)
 const productErrors = ref({})
 
+const firstCategory = () => props.categories?.[0]?.name || 'Other'
+const firstUnit = () => props.units?.[0]?.name || 'pcs'
+
+/* A legacy value that is missing from the list still has to be selectable. */
+const categoryOptions = computed(() => {
+  const names = props.categories.map((c) => c.name)
+  const current = form.value.category
+  return current && current !== NEW && !names.includes(current) ? [...names, current] : names
+})
+
+const unitOptions = computed(() => {
+  const names = props.units.map((u) => u.name)
+  const current = form.value.unit
+  return current && current !== NEW && !names.includes(current) ? [...names, current] : names
+})
+
 const effectiveCategory = computed(() =>
-  form.value.category === 'Other' && form.value.customCategory.trim()
-    ? form.value.customCategory.trim()
-    : form.value.category
+  form.value.category === NEW ? form.value.customCategory.trim() : form.value.category
+)
+
+const effectiveUnit = computed(() =>
+  form.value.unit === NEW ? form.value.customUnit.trim() : form.value.unit
 )
 
 const openProductForm = (p = null) => {
   editing.value = p
   productErrors.value = {}
   form.value = p
-    ? { name: p.name, category: CATEGORY_PRESETS.includes(p.category) ? p.category : 'Other', unit: p.unit, quantity: p.quantity, cost_price: p.cost_price, selling_price: p.selling_price, low_stock_threshold: p.low_stock_threshold, branch_id: p.branch_id, photo_path: null, expiration_date: p.expiration_date || '', customCategory: CATEGORY_PRESETS.includes(p.category) ? '' : p.category || '', photoPreview: p.photo_url }
-    : { name: '', category: 'Drinks', unit: 'pcs', quantity: 0, cost_price: '', selling_price: '', low_stock_threshold: usePage().props.business?.low_stock_threshold ?? 5, branch_id: null, photo_path: null, expiration_date: '', customCategory: '', photoPreview: null }
+    ? {
+        name: p.name, category: p.category || firstCategory(), unit: p.unit || firstUnit(),
+        quantity: p.quantity, cost_price: p.cost_price, selling_price: p.selling_price,
+        low_stock_threshold: p.low_stock_threshold, branch_id: p.branch_id,
+        photo_path: null, expiration_date: p.expiration_date || '',
+        customCategory: '', customUnit: '', photoPreview: p.photo_url,
+      }
+    : {
+        name: '', category: firstCategory(), unit: firstUnit(), quantity: 0, cost_price: '',
+        selling_price: '', low_stock_threshold: usePage().props.business?.low_stock_threshold ?? 5,
+        branch_id: null, photo_path: null, expiration_date: '',
+        customCategory: '', customUnit: '', photoPreview: null,
+      }
   showProductForm.value = true
 }
 
@@ -102,7 +139,8 @@ const saveProduct = () => {
   const errs = {}
   if (!form.value.name.trim()) errs.name = t('Enter the product name.')
   if (form.value.selling_price === '') errs.selling_price = t('Enter the price.')
-  if (form.value.category === 'Other' && !form.value.customCategory.trim()) errs.category = t('Type a custom category.')
+  if (form.value.category === NEW && !form.value.customCategory.trim()) errs.category = t('Type a custom category.')
+  if (form.value.unit === NEW && !form.value.customUnit.trim()) errs.unit = t('Type a custom unit.')
   if (Object.keys(errs).length) {
     productErrors.value = errs
     return
@@ -112,7 +150,7 @@ const saveProduct = () => {
   const payload = {
     name: form.value.name,
     category: effectiveCategory.value || null,
-    unit: form.value.unit,
+    unit: effectiveUnit.value,
     cost_price: Number(form.value.cost_price),
     selling_price: Number(form.value.selling_price),
     low_stock_threshold: form.value.low_stock_threshold,
@@ -164,16 +202,74 @@ const saveRestock = () => {
     supplier: restockForm.value.supplier || null,
   }, {
     preserveState: true,
-    only: ['products', 'categories', 'filters'],
+    only: ['products', 'categories', 'units', 'filters'],
     onSuccess: () => { showRestock.value = false; savingRestock.value = false },
     onError: (e) => { savingRestock.value = false; restockErrors.value = e },
   })
 }
 
-const deleteProduct = (p) => {
-  if (!confirm(t('Delete {name}?', { name: p.name }))) return
-  router.delete(route('products.destroy', p.id), { only: ['products', 'categories'] })
+/* ---- Categories & units (owner-managed) ---- */
+const showManage = ref(false)
+const drafts = ref({ category: '', unit: '' })
+const editTerm = ref(null) // { id, type, name }
+
+const openManage = () => {
+  editTerm.value = null
+  drafts.value = { category: '', unit: '' }
+  showManage.value = true
 }
+
+const addTerm = (type) => {
+  const name = (drafts.value[type] || '').trim()
+  if (!name) return
+  router.post(route('stock-options.store'), { type, name }, {
+    preserveState: true,
+    preserveScroll: true,
+    only: ['categories', 'units'],
+    onSuccess: () => (drafts.value[type] = ''),
+  })
+}
+
+const saveTerm = () => {
+  const name = (editTerm.value?.name || '').trim()
+  if (!name) return
+  router.put(route('stock-options.update', editTerm.value.id), { name }, {
+    preserveState: true,
+    preserveScroll: true,
+    // A rename rewrites every product that used the old spelling.
+    only: ['categories', 'units', 'products'],
+    onSuccess: () => (editTerm.value = null),
+  })
+}
+
+/* ---- Confirmation popups ---- */
+const pending = ref(null)
+
+const runPending = () => {
+  pending.value?.run?.()
+  pending.value = null
+}
+
+const askDeleteProduct = (p) =>
+  (pending.value = {
+    title: t('Delete product?'),
+    message: t('{name} and its stock history entry will be removed. This cannot be undone.', { name: p.name }),
+    confirmLabel: t('Delete'),
+    run: () => router.delete(route('products.destroy', p.id), { only: ['products', 'categories', 'units'] }),
+  })
+
+const askDeleteTerm = (term) =>
+  (pending.value = {
+    title: term.type === 'category' ? t('Remove category?') : t('Remove unit?'),
+    message: t('{name} will no longer be offered when adding products.', { name: term.name }),
+    confirmLabel: t('Remove'),
+    run: () =>
+      router.delete(route('stock-options.destroy', term.id), {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['categories', 'units'],
+      }),
+  })
 
 const margin = (p) => Number(p.selling_price) - Number(p.cost_price)
 const badge = (p) => (p.status === 'out' ? 'text-red-600 bg-red-100' : p.status === 'low' ? 'text-orange-600 bg-orange-100' : 'text-emerald-600 bg-emerald-100')
@@ -190,11 +286,21 @@ onMounted(() => {
   <AppLayout>
     <Toaster />
     <div class="md:max-w-3xl mx-auto">
-      <header class="mb-4 flex items-center justify-between">
+      <header class="mb-4 flex items-center justify-between gap-2">
         <h1 class="text-xl font-bold text-forest-dark">{{ t('Stock') }}</h1>
-        <button class="flex h-10 items-center gap-1 rounded-xl bg-forest px-4 text-sm font-semibold text-white active:scale-[0.98]" @click="openProductForm()">
-          <Plus class="h-4 w-4" /> {{ t('Product') }}
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            class="grid h-10 w-10 place-items-center rounded-xl border border-warm bg-white text-forest-dark transition-colors duration-150 hover:bg-cream active:scale-95"
+            :aria-label="t('Categories & units')"
+            :title="t('Categories & units')"
+            @click="openManage"
+          >
+            <SlidersHorizontal class="h-4 w-4" />
+          </button>
+          <button class="flex h-10 items-center gap-1 rounded-xl bg-forest px-4 text-sm font-semibold text-white active:scale-[0.98]" @click="openProductForm()">
+            <Plus class="h-4 w-4" /> {{ t('Product') }}
+          </button>
+        </div>
       </header>
 
       <div class="mb-3 flex gap-2">
@@ -202,9 +308,9 @@ onMounted(() => {
           <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
           <input class="input pl-9" :placeholder="t('Search products…')" v-model="search" @input="onSearch" />
         </div>
-        <select class="input !h-11 w-auto min-w-36 py-0 text-xs" v-model="category" @change="reload()">
+        <select class="input !h-11 w-[9rem] py-0 text-base" v-model="category" @change="reload()">
           <option value="all">{{ t('All categories') }}</option>
-          <option v-for="c in props.categories" :key="c" :value="c">{{ c }}</option>
+          <option v-for="c in props.categories" :key="c.id" :value="c.name">{{ c.name }}</option>
         </select>
       </div>
 
@@ -238,7 +344,7 @@ onMounted(() => {
           <div class="mt-3 flex gap-2">
             <button class="h-9 flex-1 rounded-xl bg-forest/10 text-xs font-bold text-forest hover:bg-forest/15 active:scale-[0.98]" @click="openRestock(p)">{{ t('Restock') }}</button>
             <button class="h-9 flex-1 rounded-xl bg-cream text-xs font-bold text-forest-dark hover:bg-warm active:scale-[0.98]" @click="openProductForm(p)">{{ t('Edit') }}</button>
-            <button class="h-9 flex-1 rounded-xl bg-red-50 text-xs font-bold text-red-600 hover:bg-red-100 active:scale-[0.98]" @click="deleteProduct(p)">{{ t('Delete') }}</button>
+            <button class="h-9 flex-1 rounded-xl bg-red-50 text-xs font-bold text-red-600 hover:bg-red-100 active:scale-[0.98]" @click="askDeleteProduct(p)">{{ t('Delete') }}</button>
           </div>
         </article>
       </div>
@@ -279,15 +385,18 @@ onMounted(() => {
             <div>
               <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Category') }}</label>
               <select class="input" v-model="form.category">
-                <option v-for="c in CATEGORY_PRESETS" :key="c" :value="c">{{ c }}</option>
+                <option v-for="c in categoryOptions" :key="c" :value="c">{{ c }}</option>
+                <option :value="NEW">{{ t('+ New category') }}</option>
               </select>
-              <input v-if="form.category === 'Other'" class="input mt-2" v-model="form.customCategory" :placeholder="t('+ Custom category')" />
+              <input v-if="form.category === NEW" class="input mt-2" v-model="form.customCategory" :placeholder="t('Category name')" />
             </div>
             <div>
               <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Unit') }}</label>
               <select class="input" v-model="form.unit">
-                <option v-for="u in UNITS" :key="u" :value="u">{{ u }}</option>
+                <option v-for="u in unitOptions" :key="u" :value="u">{{ u }}</option>
+                <option :value="NEW">{{ t('+ New unit') }}</option>
               </select>
+              <input v-if="form.unit === NEW" class="input mt-2" v-model="form.customUnit" :placeholder="t('e.g. tubo, tray')" />
             </div>
           </div>
 
@@ -350,5 +459,83 @@ onMounted(() => {
         · {{ t('Cost in P&L:') }} <b class="text-forest-dark">{{ peso(Number(restockForm.quantity || 0) * Number(restockForm.cost_price || 0)) }}</b>
       </div>
     </Sheet>
+
+    <!-- Categories & units -->
+    <Sheet :open="showManage" :title="t('Categories & units')" @close="showManage = false">
+      <p class="mb-4 text-[11px] leading-snug text-forest-muted">
+        {{ t('These are the choices offered when adding a product. Renaming updates every product that uses the old name.') }}
+      </p>
+
+      <section v-for="group in [
+        { type: 'category', title: t('Categories'), rows: props.categories, placeholder: t('e.g. Frozen') },
+        { type: 'unit', title: t('Units'), rows: props.units, placeholder: t('e.g. tubo, tray') },
+      ]" :key="group.type" class="mb-5">
+        <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-forest-muted">{{ group.title }}</h3>
+
+        <div class="flex gap-2">
+          <input
+            class="input flex-1"
+            v-model="drafts[group.type]"
+            :placeholder="group.placeholder"
+            @keyup.enter="addTerm(group.type)"
+          />
+          <button
+            class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-forest text-white transition active:scale-95 disabled:opacity-40"
+            :disabled="!drafts[group.type].trim()"
+            :aria-label="t('Add')"
+            @click="addTerm(group.type)"
+          >
+            <Plus class="h-5 w-5" />
+          </button>
+        </div>
+
+        <ul class="mt-2 overflow-hidden rounded-xl border border-warm bg-white">
+          <li v-for="row in group.rows" :key="row.id" class="flex items-center gap-2 border-b border-warm/70 px-3 py-2 last:border-0">
+            <template v-if="editTerm?.id === row.id">
+              <input class="input !h-9 flex-1 !py-0" v-model="editTerm.name" @keyup.enter="saveTerm" />
+              <button class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-forest text-white active:scale-95" :aria-label="t('Save')" @click="saveTerm">
+                <Check class="h-4 w-4" />
+              </button>
+              <button class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cream text-forest-dark active:scale-95" :aria-label="t('Cancel')" @click="editTerm = null">
+                <XMark class="h-4 w-4" />
+              </button>
+            </template>
+            <template v-else>
+              <span class="min-w-0 flex-1 truncate text-sm font-semibold text-forest-dark">{{ row.name }}</span>
+              <span v-if="row.used" class="shrink-0 rounded-full bg-cream px-2 py-0.5 text-[10px] font-bold text-forest-muted">
+                {{ t('{count} in use', { count: row.used }) }}
+              </span>
+              <button
+                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-forest-muted transition-colors hover:bg-cream hover:text-forest"
+                :aria-label="t('Rename')"
+                @click="editTerm = { id: row.id, type: row.type, name: row.name }"
+              >
+                <Pencil class="h-4 w-4" />
+              </button>
+              <button
+                class="grid h-9 w-9 shrink-0 place-items-center rounded-lg transition-colors disabled:opacity-25"
+                :class="row.used ? 'text-stone-300' : 'text-red-500 hover:bg-red-50'"
+                :disabled="row.used > 0"
+                :title="row.used ? t('In use — rename it instead') : t('Remove')"
+                :aria-label="t('Remove')"
+                @click="askDeleteTerm(row)"
+              >
+                <Trash2 class="h-4 w-4" />
+              </button>
+            </template>
+          </li>
+          <li v-if="!group.rows.length" class="px-3 py-3 text-xs text-forest-muted">{{ t('Nothing here yet.') }}</li>
+        </ul>
+      </section>
+    </Sheet>
+
+    <ConfirmDialog
+      :open="!!pending"
+      :title="pending?.title"
+      :message="pending?.message"
+      :confirm-label="pending?.confirmLabel"
+      @confirm="runPending"
+      @cancel="pending = null"
+    />
   </AppLayout>
 </template>

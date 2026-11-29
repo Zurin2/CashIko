@@ -2,13 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Reminder;
 use App\Models\UtangEntry;
 use App\Support\Period;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
-/** Utang ledger (§8.7) with §7.4 balances/statuses and §7.9 payment routing. */
+/** Utang ledger (Â§8.7) with Â§7.4 balances/statuses and Â§7.9 payment routing. */
 class UtangController extends Controller
 {
     public function index(Request $request)
@@ -80,13 +79,15 @@ class UtangController extends Controller
                 'due_date' => $e->due_date?->toDateString(),
                 'note' => $e->note,
                 'branch_id' => $e->branch_id,
+                'branch_name' => $branches->find($e->branch_id)?->name,
+                'from_sale' => $e->sale_id !== null,
             ]),
             'totals' => $totals,
             'branches' => $branches,
         ]);
     }
 
-    /** §7.9: standalone utang record; the POS also writes here via sale_id link (§7.7). */
+    /** Â§7.9: standalone utang record; the POS also writes here via sale_id link (Â§7.7). */
     public function storeUtang(Request $request)
     {
         $business = $request->user()->business;
@@ -95,13 +96,14 @@ class UtangController extends Controller
             'customer_id' => 'nullable|integer',
             'new_customer.name' => 'nullable|string|max:120',
             'new_customer.phone' => 'nullable|string|max:40',
+            'new_customer.tag' => 'nullable|in:none,trusted,watch',
             'amount' => 'required|numeric|min:1',
             'due_date' => 'nullable|date|after_or_equal:today',
             'branch_id' => 'nullable|integer',
             'note' => 'nullable|string|max:500',
         ]);
 
-        // A debt needs a customer — never invent a generic walk-in record.
+        // A debt needs a customer - never invent a generic walk-in record.
         if (empty($data['customer_id']) && empty($data['new_customer']['name'] ?? null)) {
             return back()->with('error', __('A customer is required for utang.'));
         }
@@ -112,10 +114,13 @@ class UtangController extends Controller
             fn ($id) => $business->branches()->where('id', $id)->exists()
         );
 
-        $customer = $data['customer_id'] ? $business->customers()->find($data['customer_id'])
+        $customerId = $data['customer_id'] ?? null;
+
+        $customer = $customerId ? $business->customers()->find($customerId)
             : $business->customers()->create([
                 'name' => $data['new_customer']['name'] ?? 'Walk-in customer',
                 'phone' => $data['new_customer']['phone'] ?? null,
+                'tag' => $data['new_customer']['tag'] ?? 'none',
             ]);
 
         if (! $customer) {
@@ -135,10 +140,10 @@ class UtangController extends Controller
             'recorded_by_id' => $business->user_id,
         ]);
 
-        return redirect()->to('/utang')->with('success', __('Utang recorded for :name: ₱:amount', ['name' => $customer->name, 'amount' => number_format($data['amount'], 2)]));
+        return redirect()->to('/utang')->with('success', __('Utang recorded for :name: â‚±:amount', ['name' => $customer->name, 'amount' => number_format($data['amount'], 2)]));
     }
 
-    /** Payment attribution: viewing All Branches credits the branch owed the most (§7.9). */
+    /** Payment attribution: viewing All Branches credits the branch owed the most (Â§7.9). */
     public function storePayment(Request $request)
     {
         $business = $request->user()->business;
@@ -153,7 +158,7 @@ class UtangController extends Controller
 
         $customer = $business->customers()->findOrFail($data['customer_id']);
 
-        // A payment cannot exceed the outstanding utang — that would flip the
+        // A payment cannot exceed the outstanding utang - that would flip the
         // ledger negative and show the customer as "Up to date" while owed money.
         $balance = round(
             $business->utangEntries()->where('customer_id', $customer->id)
@@ -207,31 +212,27 @@ class UtangController extends Controller
         $customer = $request->user()->business->customers()->findOrFail($customerId);
         $customer->update(['tag' => $data['tag']]);
 
-        return back()->with('success', __('Saved: :name → :tag.', ['name' => $customer->name, 'tag' => $data['tag']]));
+        return back()->with('success', __('Saved: :name â†’ :tag.', ['name' => $customer->name, 'tag' => $data['tag']]));
     }
 
-    /** §7.10 template; Send logs a `sent` reminder (v1 has no real SMS). */
-    public function storeReminder(Request $request)
+    /** Void one ledger row. A POS-linked row must be voided through its sale. */
+    public function voidEntry(Request $request, $entryId)
     {
         $business = $request->user()->business;
+        $entry = $business->utangEntries()->find($entryId);
 
-        $data = $request->validate([
-            'customer_id' => 'required|integer',
-            'message' => 'required|string|max:1000',
-            'tone' => 'in:gentle,firm',
-        ]);
+        if (! $entry) {
+            return back()->with('error', __('That entry is already gone.'));
+        }
 
-        $customer = $business->customers()->findOrFail($data['customer_id']);
-        Reminder::create([
-            'business_id' => $business->id,
-            'customer_id' => $customer->id,
-            'customer_name' => $customer->name,
-            'message' => $data['message'],
-            'tone' => $data['tone'] ?? $business->default_reminder_tone,
-            'status' => 'sent',
-            'date' => now()->toDateString(),
-        ]);
+        if ($entry->sale_id) {
+            return back()->with('error', __('This utang came from a sale. Void the sale instead so the stock returns too.'));
+        }
 
-        return back()->with('success', __('Reminder sent (saved as sent).'));
+        $entry->delete();
+
+        return back()->with('success', $entry->type === 'payment'
+            ? __('Payment voided. The balance is back to what it was.')
+            : __('Utang voided.'));
     }
 }

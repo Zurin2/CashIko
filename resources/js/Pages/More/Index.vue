@@ -1,61 +1,117 @@
 <script setup>
-/** More (§8.15): menu of secondary destinations. */
-import { ref } from 'vue'
-import { Head, router, usePage } from '@inertiajs/vue3'
-import { ReceiptText, BarChart3, CalendarDays, Building2, Sparkles, CreditCard, Settings as SettingsIcon, LogOut } from 'lucide-vue-next'
+/**
+ * More (§8.15). Phones navigate from the bottom bar only, so this is the
+ * full map of everything the five tabs do not carry.
+ *
+ * Deliberately sparse: two groups, one line per destination, no hint copy.
+ * Everything here is a place to go, so the page should read as a list of
+ * doors, not as a dashboard.
+ */
+import { computed, ref } from 'vue'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
+import {
+  ReceiptText, BarChart3, CalendarDays, Building2, Sparkles,
+  CreditCard, Settings as SettingsIcon, LogOut, ChevronRight, ArrowLeft, Gem,
+} from 'lucide-vue-next'
 import { t } from '@/lib/i18n'
 
-const business = usePage().props.business
-const isPremium = business?.plan === 'premium'
+const page = usePage()
+const business = computed(() => page.props.business)
+const isPremium = computed(() => business.value?.plan === 'premium')
+const initial = computed(() => (page.props.auth.user?.name || '?').slice(0, 1).toUpperCase())
 const loggingOut = ref(false)
 
-const items = [
-  { label: 'Expenses', href: route('expenses.index'), icon: ReceiptText },
-  { label: 'Reports', href: route('reports.index'), icon: BarChart3 },
-  { label: 'Daily Summary', href: route('daily.index'), icon: CalendarDays },
-  { label: 'Branches', href: route('branches.index'), icon: Building2, premium: true },
-  { label: 'Ask CashIko', href: route('assistant.index'), icon: Sparkles, premium: true },
-  { label: 'Pricing / Upgrade', href: route('pricing.index'), icon: CreditCard },
-  { label: 'Settings', href: route('settings.index'), icon: SettingsIcon },
+const groups = [
+  {
+    title: 'Money',
+    items: [
+      { label: 'Expenses', href: route('expenses.index'), icon: ReceiptText },
+      { label: 'Reports', href: route('reports.index'), icon: BarChart3 },
+      { label: 'Daily Summary', href: route('daily.index'), icon: CalendarDays },
+    ],
+  },
+  {
+    title: 'Business',
+    items: [
+      { label: 'Branches', href: route('branches.index'), icon: Building2, premium: true },
+      { label: 'Ask CashIko', href: route('assistant.index'), icon: Sparkles, premium: true },
+      { label: 'Pricing / Upgrade', href: route('pricing.index'), icon: CreditCard },
+      { label: 'Settings', href: route('settings.index'), icon: SettingsIcon },
+    ],
+  },
 ]
+
+/* One running index so the stagger reads top to bottom across groups. */
+let n = 0
+const order = groups.map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, i: n++ })) }))
+
+const logout = () =>
+  router.post(route('logout'), undefined, { onFinish: () => (loggingOut.value = false) })
 </script>
 
 <template>
   <Head :title="t('More')" />
   <AppLayout>
-    <div class="md:max-w-2xl mx-auto pb-8 space-y-4">
-      <section class="flex items-center gap-3 rounded-2xl bg-forest px-5 py-5 text-white shadow-cardlg">
-        <span class="grid h-12 w-12 place-items-center rounded-2xl bg-white/15 text-xl font-extrabold">{{ (usePage().props.auth.user?.name || '?').slice(0, 1) }}</span>
-        <span class="min-w-0 flex-1">
-          <span class="block truncate text-lg font-extrabold">{{ business?.name }}</span>
-          <span class="block truncate text-xs opacity-80">{{ business?.type }} · {{ business?.location }}</span>
-        </span>
-        <span class="rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide" :class="isPremium ? 'bg-mango text-white' : 'bg-white/20'">
-          {{ isPremium ? 'PREMIUM' : 'BASIC' }}
-        </span>
-      </section>
-
-      <section class="overflow-hidden rounded-2xl border border-warm bg-white shadow-card">
-        <component
-          :is="'a'"
-          v-for="item in items"
-          :key="item.label"
-          href="#"
-          class="flex items-center gap-3 border-b border-warm/60 px-4 py-4 text-sm font-semibold text-forest-dark transition-colors last:border-0 hover:bg-cream"
-          @click.prevent="router.visit(item.href)"
+    <div class="mx-auto max-w-2xl pb-10">
+      <!-- title row: the way back out, and where you are -->
+      <div class="mb-5 flex items-center gap-2">
+        <Link
+          :href="route('home')"
+          class="tap-target -ml-2 grid place-items-center rounded-xl text-forest-dark transition-colors duration-150 hover:bg-white active:scale-95 lg:hidden"
+          :aria-label="t('Back')"
         >
-          <span class="grid h-9 w-9 place-items-center rounded-xl bg-forest/10 text-forest"><component :is="item.icon" class="h-4.5 w-4.5" /></span>
-          <span class="flex-1">{{ t(item.label) }}</span>
-          <span v-if="item.premium && !isPremium" class="rounded-full bg-mango/15 px-2 py-0.5 text-[9px] font-extrabold uppercase text-mango">PREMIUM</span>
-          <span class="text-stone-300">›</span>
-        </component>
+          <ArrowLeft class="h-5 w-5" />
+        </Link>
+        <h1 class="text-xl font-extrabold tracking-tight text-forest-deep">{{ t('More') }}</h1>
+      </div>
+
+      <!-- who you are signed in as: one quiet strip, not a banner -->
+      <section class="rise flex items-center gap-3 rounded-2xl border border-warm bg-white px-4 py-3 shadow-card">
+        <span class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-forest/10 text-sm font-extrabold text-forest">{{ initial }}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate text-sm font-bold text-forest-dark">{{ business?.name }}</span>
+          <span class="block truncate text-[11px] text-forest-muted">{{ business?.type }} · {{ business?.location }}</span>
+        </span>
+        <span
+          class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide"
+          :class="isPremium ? 'bg-mango/15 text-mango' : 'bg-stone-100 text-stone-500'"
+        >
+          {{ isPremium ? t('PREMIUM') : t('BASIC') }}
+        </span>
       </section>
 
-      <button class="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-red-200 font-semibold text-red-600 hover:bg-red-50 disabled:opacity-40" :disabled="loggingOut" @click="loggingOut = true; router.post(route('logout'), undefined, { onFinish: () => (loggingOut = false) })">
+      <!-- grouped destinations -->
+      <section v-for="group in order" :key="group.title" class="mt-7">
+        <h2 class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-forest-muted">{{ t(group.title) }}</h2>
+        <div class="overflow-hidden rounded-2xl border border-warm bg-white shadow-card">
+          <Link
+            v-for="(item, idx) in group.items"
+            :key="item.label"
+            :href="item.href"
+            class="rise group flex items-center gap-3 px-4 py-3 transition-colors duration-150 hover:bg-cream active:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-forest/40"
+            :class="idx > 0 && 'border-t border-warm/70'"
+            :style="{ '--i': item.i + 1 }"
+          >
+            <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-forest/10 text-forest transition-transform duration-150 group-hover:scale-105 group-active:scale-95">
+              <component :is="item.icon" class="h-4 w-4" />
+            </span>
+            <span class="flex min-w-0 flex-1 items-center gap-1.5">
+              <span class="truncate text-[15px] font-bold text-forest-dark">{{ t(item.label) }}</span>
+              <Gem v-if="item.premium && !isPremium" class="h-3.5 w-3.5 shrink-0 text-mango" :aria-label="t('PREMIUM')" />
+            </span>
+            <ChevronRight class="h-4 w-4 shrink-0 text-stone-300 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-forest-muted" aria-hidden="true" />
+          </Link>
+        </div>
+      </section>
+
+      <button
+        class="rise mt-8 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-red-600 transition-colors duration-150 hover:bg-red-50 active:scale-[0.99] disabled:opacity-40"
+        :style="{ '--i': n + 1 }"
+        :disabled="loggingOut"
+        @click="loggingOut = true; logout()"
+      >
         <LogOut class="h-4 w-4" /> {{ loggingOut ? t('Logging out…') : t('Log out') }}
       </button>
-
-      <p class="pb-4 text-center text-[11px] text-forest-muted">{{ t('CashIko v1 · the business companion for Pinoy microbusinesses') }}</p>
     </div>
   </AppLayout>
 </template>

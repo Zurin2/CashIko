@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\PaymentMethod;
-use App\Support\Photo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -63,17 +62,25 @@ class SettingsController extends Controller
             'account_number' => $data['account_number'] ?? null,
         ]);
 
-        if (array_key_exists('is_active', $data)) {
-            $method->update(['is_active' => (bool) $data['is_active']]);
-        }
-
-        if ($request->hasFile('qr')) {
+        // Cash is the built-in default: always on, and it never carries a QR.
+        if ($method->isCash()) {
             if ($method->qr_path) {
                 Storage::disk('private')->delete($method->qr_path);
             }
-            $method->update([
-                'qr_path' => $request->file('qr')->store('payment-qr', 'private'),
-            ]);
+            $method->update(['is_active' => true, 'qr_path' => null]);
+        } else {
+            if (array_key_exists('is_active', $data)) {
+                $method->update(['is_active' => (bool) $data['is_active']]);
+            }
+
+            if ($request->hasFile('qr')) {
+                if ($method->qr_path) {
+                    Storage::disk('private')->delete($method->qr_path);
+                }
+                $method->update([
+                    'qr_path' => $request->file('qr')->store('payment-qr', 'private'),
+                ]);
+            }
         }
 
         return redirect()->to('/settings')->with('success', __(':label saved.', ['label' => $method->label]));
@@ -124,7 +131,8 @@ class SettingsController extends Controller
             'account_number' => $m->account_number,
             'is_active' => $m->is_active,
             'is_default' => ! str_starts_with($m->code, 'custom-'),
-            'qr_url' => Photo::signedUrl($m->qr_path, 30),
+            'is_cash' => $m->isCash(),
+            'qr_url' => $m->qrUrl(),
         ];
     }
 }

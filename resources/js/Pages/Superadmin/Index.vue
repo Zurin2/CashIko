@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import { ArrowLeft, Crown, ShieldCheck, Users as UsersIcon, Store, ShoppingBag, HandCoins } from 'lucide-vue-next'
 import { peso, friendlyDate } from '@/lib/format'
+import Toaster from '@/Components/Toaster.vue'
 import { t } from '@/lib/i18n'
 
 const props = defineProps({
@@ -19,7 +20,8 @@ const back = () => router.visit(route('settings.index'))
 
 <template>
   <Head :title="t('Superadmin')" />
-  <div class="min-h-screen bg-surface">
+  <div class="min-h-dvh bg-surface">
+    <Toaster />
     <header class="border-b border-warm bg-white">
       <div class="mx-auto flex max-w-4xl items-center gap-3 px-4 py-3">
         <button class="tap-target grid place-items-center" @click="back" :aria-label="t('Back')"><ArrowLeft class="h-5 w-5 text-forest-dark" /></button>

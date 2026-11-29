@@ -38,4 +38,5 @@ export default {
   'Enter the expense amount.': 'Ilagay ang halaga ng gastos.',
   'Enter the expense type.': 'Ilagay ang uri ng gastos.',
   'Delete this expense?': 'Burahin ang gastos na ito?',
+  'Delete expense?': 'Burahin ang gastos?',
 }

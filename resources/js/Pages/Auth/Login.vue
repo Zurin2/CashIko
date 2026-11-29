@@ -31,7 +31,7 @@ const submit = () => {
 <template>
     <Head title="Log in" />
 
-    <div class="relative flex min-h-screen items-center justify-center overflow-x-clip bg-cream px-4 py-10">
+    <div class="relative flex min-h-dvh items-center justify-center overflow-x-clip bg-cream px-4 py-10">
         <!-- floating watermarks (decorative) -->
         <PhilippinePeso class="pointer-events-none absolute left-[8%] top-[30%] h-12 w-12 hidden -rotate-12 text-forest/20 load-in md:block" aria-hidden="true" />
         <Wallet class="pointer-events-none absolute right-[7%] top-[22%] h-12 w-12 hidden rotate-6 text-forest/15 load-in md:block" aria-hidden="true" />
@@ -71,7 +71,7 @@ const submit = () => {
                             required
                             autofocus
                             autocomplete="username"
-                            class="w-full rounded-lg border border-warm/70 px-11 py-3 text-[15px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
+                            class="w-full rounded-lg border border-warm/70 px-11 py-3 text-[16px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
                             placeholder="you@email.ph"
                         />
                     </div>
@@ -89,14 +89,14 @@ const submit = () => {
                             v-model="form.password"
                             required
                             autocomplete="current-password"
-                            class="w-full rounded-lg border border-warm/70 py-3 pl-11 pr-11 text-[15px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
+                            class="w-full rounded-lg border border-warm/70 py-3 pl-11 pr-11 text-[16px] text-forest-deep shadow-sm transition-colors duration-150 placeholder:text-stone-400 focus:border-forest/60 focus:outline-none focus:ring-2 focus:ring-forest/25"
                             placeholder="••••••••"
                         />
                         <button
                             type="button"
                             @click="showPassword = !showPassword"
                             :aria-label="showPassword ? 'Hide password' : 'Show password'"
-                            class="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-forest/60 transition-colors duration-150 hover:text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest/40"
+                            class="tap-target absolute right-2 top-1/2 grid -translate-y-1/2 place-items-center rounded-md text-forest/60 transition-colors duration-150 hover:text-forest focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest/40"
                         >
                             <EyeOff v-if="showPassword" class="h-5 w-5" aria-hidden="true" />
                             <Eye v-else class="h-5 w-5" aria-hidden="true" />
