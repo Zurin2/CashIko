@@ -34,9 +34,19 @@ const setCategory = (c) =>
 
 /* Add sheet */
 const open = ref(false)
-const form = ref({ amount: '', category: 'Restock/Supplies', custom: '', date: todayISO(), note: '' })
+
+/* A fresh form every time the sheet opens — a previous expense must not linger. */
+const blank = () => ({ amount: '', category: 'Restock/Supplies', custom: '', date: todayISO(), note: '' })
+
+const form = ref(blank())
 const saving = ref(false)
 const errors = ref({})
+
+const openAdd = () => {
+  form.value = blank()
+  errors.value = {}
+  open.value = true
+}
 
 const save = () => {
   if (!Number(form.value.amount)) {
@@ -57,7 +67,7 @@ const save = () => {
     note: form.value.note || null,
     branch: branchParam.value !== 'all' ? branchParam.value : null,
   }, {
-    onSuccess: () => { open.value = false; saving.value = false; errors.value = {} },
+    onSuccess: () => { open.value = false; saving.value = false; errors.value = {}; form.value = blank() },
     onError: (e) => { saving.value = false; errors.value = e },
   })
 }
@@ -76,7 +86,7 @@ const remove = (e) =>
 const label = (e) => e.custom_category || e.category
 
 onMounted(() => {
-  if (new URLSearchParams(window.location.search).has('new')) open.value = true
+  if (new URLSearchParams(window.location.search).has('new')) openAdd()
 })
 </script>
 
@@ -87,7 +97,7 @@ onMounted(() => {
     <div class="md:max-w-3xl mx-auto">
       <header class="mb-4 flex items-center justify-between">
         <h1 class="text-xl font-bold text-forest-dark">{{ t('Expenses') }}</h1>
-        <button class="flex h-10 items-center gap-1 rounded-xl bg-forest px-4 text-sm font-semibold text-white active:scale-[0.98]" @click="open = true">
+        <button class="flex h-10 items-center gap-1 rounded-xl bg-forest px-4 text-sm font-semibold text-white active:scale-[0.98]" @click="openAdd">
           <Plus class="h-4 w-4" /> {{ t('Add expense') }}
         </button>
       </header>

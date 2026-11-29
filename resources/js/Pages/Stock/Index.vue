@@ -308,7 +308,7 @@ onMounted(() => {
           <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400" />
           <input class="input pl-9" :placeholder="t('Search products…')" v-model="search" @input="onSearch" />
         </div>
-        <select class="input !h-11 w-[9rem] py-0 text-base" v-model="category" @change="reload()">
+        <select class="input !h-11 w-[10rem] shrink-0 py-0 text-base" v-model="category" @change="reload()">
           <option value="all">{{ t('All categories') }}</option>
           <option v-for="c in props.categories" :key="c.id" :value="c.name">{{ c.name }}</option>
         </select>
