@@ -12,7 +12,7 @@
  * Motion: @vueuse/motion (spring reveals) + CountUp + pure-CSS keyframes, all
  * disabled under prefers-reduced-motion.
  */
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Head, Link } from '@inertiajs/vue3'
 import {
   ArrowRight, Boxes, Check, ChevronDown, HandCoins, Menu, ReceiptText,
@@ -109,10 +109,27 @@ const plans = [
 /* The founding team, exactly as the marketing site states them: name + role,
    no photos, no bios, no invented credentials. */
 const founders = [
-  { name: 'Xyrille Nuñez', initials: 'XN' },
-  { name: 'Jose Miguel Esperat', initials: 'JE' },
-  { name: 'Emmanuel Javier', initials: 'EJ' },
+  { name: 'Xyrille Nuñez', photo: '/images/team/xyrille.jpg' },
+  { name: 'Jose Miguel Esperat', photo: '/images/team/jose-miguel.jpg' },
+  { name: 'Emmanuel Javier', photo: '/images/team/emmanuel.jpg' },
 ]
+
+/* Pressing a card opens the same photo larger, in a lightbox. */
+const activeFounder = ref(null)
+const founderCloseBtn = ref(null)
+const closeFounder = () => { activeFounder.value = null }
+const onFounderKey = (e) => { if (e.key === 'Escape') closeFounder() }
+
+watch(activeFounder, (person) => {
+  if (typeof document === 'undefined') return
+  document.body.style.overflow = person ? 'hidden' : ''
+  if (person) {
+    window.addEventListener('keydown', onFounderKey)
+    nextTick(() => founderCloseBtn.value?.focus())
+  } else {
+    window.removeEventListener('keydown', onFounderKey)
+  }
+})
 
 /* The origin story, in three honest beats — no dates or numbers we cannot prove. */
 const story = [
@@ -188,6 +205,7 @@ const navLinks = [
   { href: '#how', label: 'How it works' },
   { href: '#features', label: 'Features' },
   { href: '#pricing', label: 'Pricing' },
+  { href: '#founders', label: 'Founders' },
   { href: '#faq', label: 'FAQ' },
 ]
 
@@ -238,6 +256,8 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('scroll', onScroll)
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('keydown', onFounderKey)
+  document.body.style.overflow = ''
 })
 </script>
 
@@ -267,7 +287,7 @@ onUnmounted(() => {
             v-for="l in navLinks"
             :key="l.href"
             :href="l.href"
-            class="rounded-lg px-3 py-2 text-sm font-semibold text-forest-muted transition-colors duration-150 hover:text-forest"
+            class="rounded-lg px-2.5 py-2 text-[13px] font-semibold text-forest-muted transition-colors duration-150 hover:text-forest lg:px-3 lg:text-sm"
           >{{ t(l.label) }}</a>
         </div>
 
@@ -692,16 +712,18 @@ onUnmounted(() => {
     </section>
 
     <!-- ------------------------------------------------------- founders -->
-    <section class="border-y border-warm bg-cream/30 py-14">
-      <div class="mx-auto grid max-w-5xl gap-10 px-4 md:grid-cols-[1.05fr_0.95fr] md:gap-14">
-        <div>
-          <p class="text-xs font-bold uppercase tracking-widest text-forest">{{ t('The team') }}</p>
-          <h2 class="mt-2 text-2xl font-extrabold leading-snug tracking-tight text-forest-dark">{{ t('Three co-founders, one product.') }}</h2>
-          <p class="mt-2 max-w-md text-sm leading-relaxed text-forest-muted">
-            {{ t('CashIko is built end to end by the three of us — the product you use, the reports you read and the support you get.') }}
-          </p>
+    <section id="founders" class="scroll-mt-20 border-y border-warm bg-cream/30 py-14">
+      <div class="mx-auto max-w-5xl px-4">
+        <div class="grid gap-8 md:grid-cols-[1.05fr_0.95fr] md:items-center md:gap-14">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-widest text-forest">{{ t('The team') }}</p>
+            <h2 class="mt-2 text-2xl font-extrabold leading-snug tracking-tight text-forest-dark">{{ t('Three co-founders, one product.') }}</h2>
+            <p class="mt-2 max-w-md text-sm leading-relaxed text-forest-muted">
+              {{ t('CashIko is built end to end by the three of us — the product you use, the reports you read and the support you get.') }}
+            </p>
+          </div>
 
-          <blockquote class="mt-6 border-l-2 border-mango pl-5">
+          <blockquote class="border-l-2 border-mango pl-5">
             <p class="text-base font-semibold leading-relaxed text-forest-dark sm:text-lg">
               {{ t('“Every store already knows how to keep records. They just deserve software that does the maths without asking them to become accountants.”') }}
             </p>
@@ -709,20 +731,67 @@ onUnmounted(() => {
           </blockquote>
         </div>
 
-        <ul class="divide-y divide-warm border-y border-warm md:self-center">
-          <li v-for="person in founders" :key="person.name" class="flex items-center gap-4 py-4">
-            <span
-              class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white text-sm font-extrabold text-forest ring-1 ring-warm"
-              aria-hidden="true"
-            >{{ person.initials }}</span>
-            <div>
-              <p class="text-sm font-bold text-forest-dark">{{ person.name }}</p>
-              <p class="text-[11px] font-semibold uppercase tracking-widest text-forest-muted">{{ t('Co-founder') }}</p>
+        <div class="mt-10 grid gap-4 sm:grid-cols-3">
+          <button
+            v-for="person in founders"
+            :key="person.name"
+            type="button"
+            class="group text-left"
+            :aria-label="t('Enlarge photo of {name}', { name: person.name })"
+            @click="activeFounder = person"
+          >
+            <div class="overflow-hidden rounded-2xl border border-warm bg-white shadow-card">
+              <img
+                :src="person.photo"
+                :alt="person.name"
+                loading="lazy"
+                class="aspect-square w-full object-cover object-top transition-transform duration-300 ease-out group-hover:scale-[1.04]"
+              />
             </div>
-          </li>
-        </ul>
+            <p class="mt-3 text-sm font-bold text-forest-dark">{{ person.name }}</p>
+            <p class="text-[11px] font-semibold uppercase tracking-widest text-forest-muted">{{ t('Co-founder') }}</p>
+          </button>
+        </div>
       </div>
     </section>
+
+    <!-- Founder photo lightbox -->
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0"
+        enter-to-class="opacity-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100"
+        leave-to-class="opacity-0"
+      >
+        <div
+          v-if="activeFounder"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-forest-dark/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="activeFounder.name"
+          @click.self="closeFounder"
+        >
+          <div class="relative w-[min(100%,70vh)] overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <button
+              ref="founderCloseBtn"
+              type="button"
+              class="absolute right-3 top-3 z-10 grid h-10 w-10 place-items-center rounded-full bg-white/90 text-forest-dark shadow ring-1 ring-warm transition-colors duration-150 hover:bg-white"
+              :aria-label="t('Close')"
+              @click="closeFounder"
+            >
+              <X class="h-5 w-5" />
+            </button>
+            <img :src="activeFounder.photo" :alt="activeFounder.name" class="aspect-square w-full bg-cream object-cover object-top" />
+            <div class="px-5 py-4">
+              <p class="text-lg font-extrabold text-forest-dark">{{ activeFounder.name }}</p>
+              <p class="text-[11px] font-semibold uppercase tracking-widest text-forest-muted">{{ t('Co-founder') }}</p>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- --------------------------------------------------------- our story -->
     <section id="story" class="mx-auto max-w-5xl scroll-mt-20 px-4 py-16">
@@ -813,6 +882,7 @@ onUnmounted(() => {
         <p class="text-xs text-forest-muted">{{ t('The business companion for Filipino micro-businesses.') }}</p>
         <nav class="flex flex-wrap items-center justify-center gap-4 text-xs font-semibold text-forest-muted">
           <a href="#pricing" class="transition-colors duration-150 hover:text-forest">{{ t('Pricing') }}</a>
+          <a href="#founders" class="transition-colors duration-150 hover:text-forest">{{ t('Founders') }}</a>
           <a href="#faq" class="transition-colors duration-150 hover:text-forest">{{ t('FAQ') }}</a>
           <Link :href="route('login')" class="transition-colors duration-150 hover:text-forest">{{ t('Log in') }}</Link>
         </nav>

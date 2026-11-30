@@ -146,4 +146,7 @@ export default {
   'One page that logs a sale and subtracts the stock. Built between subjects, tested on weekends.': 'Isang page na naglo-log ng benta at nagbabawas ng stock. Ginawa sa pagitan ng subjects, sinubukan tuwing weekend.',
   'The product': 'Ang produkto',
   'The parts that survived real counters: stock that updates itself, utang that adds up, one profit number at the end.': 'Ang mga parteng tumagal sa totoong counter: stock na kusang nag-a-update, utang na tama ang total, isang profit number sa dulo.',
+  // Founders (nav + photo lightbox)
+  'Founders': 'Mga founder',
+  'Enlarge photo of {name}': 'Palakihin ang larawan ni {name}',
 }
