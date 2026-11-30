@@ -132,4 +132,18 @@ export default {
   'Fourteen days free. No credit card. Record your first sale in under a minute.': 'Labing-apat na araw na libre. Walang credit card. Makapag-record ng unang benta sa wala pang isang minuto.',
   'See pricing': 'Tingnan ang presyo',
   'The business companion for Filipino micro-businesses.': 'Kasama sa negosyo ng maliliit na Pilipino.',
+  // Our story (founders → origin)
+  'How it started': 'Paano ito nagsimula',
+  'Three Computer Science students and the stores around them.': 'Tatlong Computer Science students at ang mga tindahan sa paligid nila.',
+  'CashIko began as a school project. It stayed because the people using it asked us not to stop.': 'Nagsimula ang CashIko bilang school project. Nagpatuloy ito dahil hiniling ng mga gumagamit na huwag kaming tumigil.',
+  'CashIko started with three Computer Science students and a problem we could not unsee. In the sari-sari stores around us, sales went into one notebook, utang into another, and stock was counted from memory at closing time.': 'Nagsimula ang CashIko sa tatlong Computer Science students at isang problemang hindi na namin ma-unsee. Sa mga sari-sari store sa paligid namin, isang notebook ang benta, isa pa ang utang, at memorya ang gamit sa pagbilang ng stock kapag closing.',
+  'At the end of the month the numbers still did not agree. Not because the owner was careless — because every answer needed arithmetic nobody had time for while a customer waited.': 'Pagdating ng katapusan ng buwan, hindi pa rin tugma ang numbers. Hindi dahil pabaya ang may-ari — kundi dahil ang bawat sagot ay kailangan ng arithmetic na walang oras gawin habang may customer na naghihintay.',
+  'So we treated it the way we were taught: as a system. One screen, one hand, one sale at a time. The first version was a class project. We tested it on real days — market day, rainy day, the day the supplier came late — and kept only what survived.': 'Kaya ginawa namin ang tinuro sa amin: tingnan ito bilang isang system. Isang screen, isang kamay, isang benta sa isang pagkakataon. Class project ang unang bersyon. Sinubukan namin ito sa totoong araw — market day, maulan, araw na huli ang supplier — at ang natira lang ay ang tumagal.',
+  'What is left is CashIko: a sale that updates stock, utang that remembers who owes what, expenses that land in the same total. No accounting vocabulary. No second notebook.': 'Ang natira ay ang CashIko: benta na nag-a-update ng stock, utang na tama ang total, gastos na kasama sa isang number. Walang accounting jargon. Walang pangalawang notebook.',
+  'The notebook': 'Ang notebook',
+  'Sales, utang and stock, all written by hand. Every small store starts here.': 'Benta, utang at stock, nakasulat sa kamay. Dito nagsisimula ang lahat ng maliit na tindahan.',
+  'The class project': 'Ang class project',
+  'One page that logs a sale and subtracts the stock. Built between subjects, tested on weekends.': 'Isang page na naglo-log ng benta at nagbabawas ng stock. Ginawa sa pagitan ng subjects, sinubukan tuwing weekend.',
+  'The product': 'Ang produkto',
+  'The parts that survived real counters: stock that updates itself, utang that adds up, one profit number at the end.': 'Ang mga parteng tumagal sa totoong counter: stock na kusang nag-a-update, utang na tama ang total, isang profit number sa dulo.',
 }

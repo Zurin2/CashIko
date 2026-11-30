@@ -114,6 +114,22 @@ const founders = [
   { name: 'Emmanuel Javier', initials: 'EJ' },
 ]
 
+/* The origin story, in three honest beats — no dates or numbers we cannot prove. */
+const story = [
+  {
+    title: 'The notebook',
+    body: 'Sales, utang and stock, all written by hand. Every small store starts here.',
+  },
+  {
+    title: 'The class project',
+    body: 'One page that logs a sale and subtracts the stock. Built between subjects, tested on weekends.',
+  },
+  {
+    title: 'The product',
+    body: 'The parts that survived real counters: stock that updates itself, utang that adds up, one profit number at the end.',
+  },
+]
+
 const faqs = [
   {
     q: 'What exactly is CashIko?',
@@ -705,6 +721,40 @@ onUnmounted(() => {
             </div>
           </li>
         </ul>
+      </div>
+    </section>
+
+    <!-- --------------------------------------------------------- our story -->
+    <section id="story" class="mx-auto max-w-5xl scroll-mt-20 px-4 py-16">
+      <div class="grid gap-10 md:grid-cols-12 md:gap-12">
+        <div class="md:col-span-4">
+          <p class="text-xs font-bold uppercase tracking-widest text-forest">{{ t('How it started') }}</p>
+          <h2 class="mt-2 text-2xl font-extrabold leading-snug tracking-tight text-forest-dark">
+            {{ t('Three Computer Science students and the stores around them.') }}
+          </h2>
+          <p class="mt-3 text-sm leading-relaxed text-forest-muted">
+            {{ t('CashIko began as a school project. It stayed because the people using it asked us not to stop.') }}
+          </p>
+        </div>
+
+        <div class="md:col-span-8">
+          <div class="space-y-4 text-[15px] leading-relaxed text-forest-muted">
+            <p>{{ t('CashIko started with three Computer Science students and a problem we could not unsee. In the sari-sari stores around us, sales went into one notebook, utang into another, and stock was counted from memory at closing time.') }}</p>
+            <p>{{ t('At the end of the month the numbers still did not agree. Not because the owner was careless — because every answer needed arithmetic nobody had time for while a customer waited.') }}</p>
+            <p>{{ t('So we treated it the way we were taught: as a system. One screen, one hand, one sale at a time. The first version was a class project. We tested it on real days — market day, rainy day, the day the supplier came late — and kept only what survived.') }}</p>
+            <p class="font-medium text-forest-dark">{{ t('What is left is CashIko: a sale that updates stock, utang that remembers who owes what, expenses that land in the same total. No accounting vocabulary. No second notebook.') }}</p>
+          </div>
+
+          <ol class="mt-8 divide-y divide-warm border-y border-warm">
+            <li v-for="(step, i) in story" :key="step.title" class="flex gap-4 py-4">
+              <span class="mt-0.5 text-xs font-extrabold tabular-nums text-forest/50">{{ String(i + 1).padStart(2, '0') }}</span>
+              <div>
+                <p class="text-sm font-bold text-forest-dark">{{ t(step.title) }}</p>
+                <p class="mt-1 text-sm leading-relaxed text-forest-muted">{{ t(step.body) }}</p>
+              </div>
+            </li>
+          </ol>
+        </div>
       </div>
     </section>
 
