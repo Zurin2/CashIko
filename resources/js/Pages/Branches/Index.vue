@@ -59,14 +59,26 @@ const save = () => {
   })
 }
 
+/**
+ * Empty branch → real delete. Branch with history → deactivate, because sales,
+ * stock, expenses and utang rows point at it; deleting would orphan them.
+ */
 const remove = (b) =>
-  (pending.value = {
-    title: t('Deactivate branch?'),
-    message: t('Deactivate {name}? Its historical records are never touched.', { name: b.name }),
-    confirmLabel: t('Deactivate'),
-    danger: false,
-    run: () => router.delete(route('branches.destroy', b.id), { only: ['branches'] }),
-  })
+  (pending.value = b.has_data
+    ? {
+        title: t('Deactivate branch?'),
+        message: t('{name} has sales or stock history, so it will be deactivated instead of deleted. You can reactivate it later.', { name: b.name }),
+        confirmLabel: t('Deactivate'),
+        danger: false,
+        run: () => router.delete(route('branches.destroy', b.id), { only: ['branches'] }),
+      }
+    : {
+        title: t('Delete branch?'),
+        message: t('Delete {name}? It has no records, so this cannot be undone.', { name: b.name }),
+        confirmLabel: t('Delete'),
+        danger: true,
+        run: () => router.delete(route('branches.destroy', b.id), { only: ['branches'] }),
+      })
 
 const pending = ref(null)
 const runPending = () => { pending.value?.run?.(); pending.value = null }
@@ -120,7 +132,7 @@ const toggleActive = (b) =>
               </div>
               <div class="flex items-center gap-1.5">
                 <button class="tap-target grid place-items-center text-forest-muted hover:text-forest" @click="openForm(b)" :aria-label="t('Edit')"><Pencil class="h-4 w-4" /></button>
-                <button v-if="b.name !== 'Main'" class="tap-target grid place-items-center text-stone-300 hover:text-red-600" @click="remove(b)" :aria-label="t('Deactivate')"><Trash2 class="h-4 w-4" /></button>
+                <button v-if="b.name !== 'Main'" class="tap-target grid place-items-center text-stone-300 hover:text-red-600" @click="remove(b)" :aria-label="b.has_data ? t('Deactivate') : t('Delete')"><Trash2 class="h-4 w-4" /></button>
               </div>
             </div>
             <div class="mt-3 grid grid-cols-4 gap-2 text-center text-xs">

@@ -27,7 +27,6 @@ const form = ref({
   location: business.location || '',
   default_due_days: business.default_due_days,
   default_reminder_tone: business.default_reminder_tone,
-  auto_remind: business.auto_remind,
   low_stock_threshold: business.low_stock_threshold,
   language: business.language === 'filipino' ? 'filipino' : 'english',
 })
@@ -39,8 +38,10 @@ const methodErrors = ref({})
 const save = () => {
   errors.value = {}
   saving.value = true
-  router.post(route('settings.update'), { ...form.value, auto_remind: form.value.auto_remind ? '1' : '0' }, {
-    onSuccess: () => (saving.value = false),
+  router.post(route('settings.update'), { ...form.value }, {
+    // Reload after saving: the language switch and the fresh business props
+    // only land on a real page load.
+    onSuccess: () => { saving.value = false; window.location.reload() },
     onError: (e) => { saving.value = false; errors.value = e },
   })
 }
@@ -166,12 +167,6 @@ const removeMethod = (m) =>
             </select>
           </div>
         </div>
-        <label class="mt-4 flex items-center justify-between text-sm font-medium text-forest-dark">
-          {{ t('Auto-remind (coming soon)') }}
-          <button type="button" class="relative h-6 w-11 rounded-full transition-colors" :class="form.auto_remind ? 'bg-forest' : 'bg-warm'" @click="form.auto_remind = !form.auto_remind">
-            <span class="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all" :class="form.auto_remind ? 'left-[1.375rem]' : 'left-0.5'" />
-          </button>
-        </label>
       </section>
 
       <section class="rounded-2xl border border-warm bg-white p-4 shadow-card">
@@ -223,7 +218,7 @@ const removeMethod = (m) =>
                 </label>
               </div>
               <button
-                v-if="m.is_default === false"
+                v-if="!m.is_locked"
                 class="tap-target grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-red-50 text-red-500 hover:bg-red-100"
                 :aria-label="t('Delete {name}', { name: m.label })"
                 @click="removeMethod(m)"
@@ -274,7 +269,6 @@ const removeMethod = (m) =>
         <h2 class="mb-3 text-sm font-bold text-forest-dark">{{ t('Data') }}</h2>
         <div class="flex flex-col gap-2">
           <button class="flex h-11 items-center justify-center gap-2 rounded-xl bg-red-50 font-semibold text-red-600 hover:bg-red-100" @click="resetAll"><RefreshCcw class="h-4 w-4" /> {{ t('Reset all data') }}</button>
-          <p class="text-[11px] text-forest-muted">{{ t('Offline mode — coming soon.') }}</p>
         </div>
       </section>
 

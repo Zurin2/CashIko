@@ -38,18 +38,58 @@ class ReportsController extends Controller
 
     public function index(Request $request)
     {
+        $data = $this->payload($request);
+
+        return Inertia::render('Reports/Index', [
+            'range' => $data['range'],
+            'profit' => $data['profit'],
+            'trend' => $data['trend'],
+            'topProducts' => $data['topProducts'],
+            'payments' => $data['payments'],
+            'expensesByCategory' => $data['expensesByCategory'],
+            'utang' => $data['utang'],
+            'deadStock' => $data['deadStock'],
+        ]);
+    }
+
+    /** A4 report sheet — a real document, not a screenshot of the app page. */
+    public function print(Request $request)
+    {
+        $data = $this->payload($request);
+
+        return view('reports.print', $data);
+    }
+
+    /** One source of truth for the on-screen report and the printed one. */
+    private function payload(Request $request): array
+    {
         [$business, $branchId, $range, $start, $sales, $expenses, $utangEntries] = $this->window($request);
 
         $profit = SalesAnalyticsService::profit($sales);
-        $deadCutoff = now()->subDays(30);
-        $products = $business->products()->get();
 
-        $deadStock = $products->filter(
-            fn ($p) => $p->quantity > 0 && ($p->last_sold_at === null || $p->last_sold_at->lt($deadCutoff))
-        )->values();
+        // Same dead-stock rule as the Stock page: anchor on last sale, or on the
+        // day the product was added when it never sold.
+        $deadStock = $business->products()->get()
+            ->filter(function ($p) {
+                if ($p->quantity <= 0) {
+                    return false;
+                }
+                $anchor = $p->last_sold_at ?? $p->created_at;
 
-        return Inertia::render('Reports/Index', [
+                return $anchor !== null && $anchor->lt(now()->subDays(30));
+            })
+            ->values();
+
+        return [
+            'business' => $business,
             'range' => $range,
+            'start' => $start,
+            'rangeLabel' => match ($range) {
+                'today' => __('Today'),
+                'month' => __('This month'),
+                default => __('This week'),
+            },
+            'branchName' => $branchId ? $business->branches()->find($branchId)?->name : null,
             'profit' => [
                 'sales' => $profit['total'],
                 'cost' => $profit['cost'],
@@ -77,8 +117,10 @@ class ReportsController extends Controller
                 'quantity' => $p->quantity,
                 'unit' => $p->unit,
                 'value' => round($p->quantity * $p->cost_price, 2),
-            ]),
-        ]);
+            ])->all(),
+            'txnCount' => $sales->count(),
+            'generatedAt' => now(),
+        ];
     }
 
     /** cashiko-sales.csv: Date, Items, Payment, Total, Cost — active window only. */

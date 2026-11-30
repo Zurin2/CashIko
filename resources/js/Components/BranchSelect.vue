@@ -1,5 +1,12 @@
 <script setup>
-/** Branch picker; hidden for basic plan (spec §9 BranchSelect). */
+/**
+ * Branch picker; hidden for the basic plan (spec §9 BranchSelect).
+ *
+ * Deactivated branches never appear here — a branch that is closed must not be
+ * selectable for new work. The one exception is a record that already belongs
+ * to a branch that was deactivated later: its current branch stays visible (and
+ * marked) so editing the record cannot silently move it somewhere else.
+ */
 import { computed } from 'vue'
 import { usePage } from '@inertiajs/vue3'
 import { t } from '@/lib/i18n'
@@ -13,7 +20,16 @@ const emit = defineEmits(['update:modelValue'])
 
 const page = usePage()
 const isPremium = computed(() => page.props.business?.plan === 'premium')
-const branches = computed(() => page.props.branches || [])
+
+const branches = computed(() => {
+  const all = page.props.branches || []
+  const list = all.filter((b) => b.is_active)
+
+  const current = all.find((b) => String(b.id) === String(props.modelValue))
+  if (current && !current.is_active) list.push(current)
+
+  return list
+})
 </script>
 
 <template>

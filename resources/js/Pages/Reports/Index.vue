@@ -44,7 +44,11 @@ const sentence = computed(() =>
       })
 )
 
-const print = () => window.print()
+/* The report document is its own A4 page — not the app UI sent to the printer. */
+const print = () => {
+  const branch = new URLSearchParams(window.location.search).get('branch') || 'all'
+  window.open(route('reports.print', { range: props.range, branch }), '_blank', 'noopener')
+}
 </script>
 
 <template>

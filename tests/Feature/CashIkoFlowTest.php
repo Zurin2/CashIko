@@ -227,6 +227,165 @@ class CashIkoFlowTest extends TestCase
         $this->assertEqualsWithDelta(5 * 42, (float) $expense->amount, 0.001);
     }
 
+    public function test_bulk_restock_updates_each_product_and_logs_one_expense_per_line(): void
+    {
+        $business = $this->onboard();
+        [$kape, $sabon] = [$business->products()->orderBy('id')->first(), $business->products()->orderByDesc('id')->first()];
+        $kapeBefore = (float) $kape->quantity;
+        $sabonBefore = (float) $sabon->quantity;
+        $expensesBefore = $business->expenses()->count();
+        $movementsBefore = $business->stockMovements()->count();
+
+        $this->actingAs($business->owner)
+            ->post('/stock/bulk-restock', [
+                'supplier' => 'Divisoria',
+                'items' => [
+                    ['id' => $kape->id, 'quantity' => 6, 'cost_price' => 4.5],
+                    ['id' => $sabon->id, 'quantity' => 2, 'cost_price' => null],
+                    ['id' => 999999, 'quantity' => 0, 'cost_price' => null],
+                ],
+            ])->assertRedirect('/stock')->assertSessionHas('success');
+
+        $this->assertEqualsWithDelta($kapeBefore + 6, (float) $kape->fresh()->quantity, 0.001);
+        $this->assertEqualsWithDelta($sabonBefore + 2, (float) $sabon->fresh()->quantity, 0.001);
+
+        // Skipped line: no stock change, no expense.
+        $this->assertSame($expensesBefore + 2, $business->expenses()->count());
+        $this->assertSame($movementsBefore + 2, $business->stockMovements()->count());
+        $this->assertEqualsWithDelta(
+            6 * 4.5 + 2 * (float) $sabon->cost_price,
+            (float) $business->expenses()->orderByDesc('id')->take(2)->get()->sum('amount'),
+            0.001
+        );
+    }
+
+    public function test_bulk_restock_with_no_quantities_is_refused(): void
+    {
+        $business = $this->onboard();
+        $product = $business->products()->first();
+        $before = (float) $product->quantity;
+
+        $this->actingAs($business->owner)
+            ->post('/stock/bulk-restock', [
+                'items' => [['id' => $product->id, 'quantity' => 0]],
+            ])->assertSessionHas('error');
+
+        $this->assertEqualsWithDelta($before, (float) $product->fresh()->quantity, 0.001);
+    }
+
+    public function test_branch_with_records_is_deactivated_and_empty_branch_is_deleted(): void
+    {
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+
+        $main = $business->branches()->orderBy('created_at')->first();
+        $stall = $business->branches()->where('id', '!=', $main->id)->first();
+
+        // Give the stall one product, so it has records.
+        $business->products()->create([
+            'name' => 'Tubig', 'unit' => 'bottle', 'quantity' => 3,
+            'cost_price' => 10, 'selling_price' => 15, 'branch_id' => $stall->id,
+            'low_stock_threshold' => $business->low_stock_threshold,
+        ]);
+
+        $this->actingAs($business->owner)
+            ->delete("/branches/{$stall->id}")
+            ->assertSessionHas('success');
+
+        $this->assertFalse($stall->fresh()->is_active);
+        $this->assertDatabaseHas('branches', ['id' => $stall->id]);
+
+        $empty = $business->branches()->create(['name' => 'Empty Stall', 'is_active' => true]);
+
+        $this->delete("/branches/{$empty->id}")->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('branches', ['id' => $empty->id]);
+    }
+
+    public function test_main_branch_can_never_be_deleted(): void
+    {
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $main = $business->branches()->orderBy('created_at')->first();
+
+        $this->actingAs($business->owner)
+            ->delete("/branches/{$main->id}")
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseHas('branches', ['id' => $main->id]);
+    }
+
+    public function test_reports_print_renders_a_standalone_report_document(): void
+    {
+        $business = $this->onboard();
+
+        $this->actingAs($business->owner)
+            ->get('/reports/print?range=month')
+            ->assertOk()
+            ->assertSee('Sales Report')
+            ->assertSee('Net profit')
+            ->assertSee($business->name);
+    }
+
+    public function test_clearing_the_chat_removes_every_message(): void
+    {
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $business->chatMessages()->createMany([
+            ['role' => 'user', 'content' => 'Did I profit this week?'],
+            ['role' => 'assistant', 'content' => 'Yes — see the numbers above.'],
+        ]);
+
+        $this->actingAs($business->owner)
+            ->post('/assistant/clear')
+            ->assertRedirect('/assistant');
+
+        $this->assertSame(0, $business->chatMessages()->count());
+    }
+
+    public function test_assistant_answers_in_english_by_default_and_filipino_when_switched(): void
+    {
+        config(['services.gemini.key' => null, 'services.assistant.url' => null, 'services.assistant.key' => null]);
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $service = app(\App\Services\AssistantService::class);
+
+        $english = $service->answer($business, 'How much profit did I make?');
+        $this->assertStringContainsString('this week', $english);
+        $this->assertStringNotContainsString('Kumita', $english);
+
+        $business->update(['language' => 'filipino']);
+        $filipino = $service->answer($business->fresh(), 'Magkano ang kita ko?');
+        $this->assertStringContainsString('Kumita', $filipino);
+    }
+
+    public function test_maya_can_be_deleted_for_good_but_cash_and_gcash_cannot(): void
+    {
+        $business = $this->onboard();
+        $business->ensurePaymentMethods();
+
+        $maya = $business->paymentMethods()->where('code', 'maya')->firstOrFail();
+        $cash = $business->paymentMethods()->where('code', 'cash')->firstOrFail();
+        $gcash = $business->paymentMethods()->where('code', 'gcash')->firstOrFail();
+
+        $this->actingAs($business->owner)
+            ->delete("/settings/payment-methods/{$maya->id}")
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseMissing('payment_methods', ['id' => $maya->id]);
+
+        // Opening Settings or the POS must not quietly re-create it.
+        $this->get('/settings')->assertOk();
+        $this->get('/sales')->assertOk();
+        $this->assertSame(0, $business->paymentMethods()->where('code', 'maya')->count());
+
+        $this->delete("/settings/payment-methods/{$cash->id}")->assertSessionHas('error');
+        $this->delete("/settings/payment-methods/{$gcash->id}")->assertSessionHas('error');
+
+        $this->assertSame(2, $business->paymentMethods()->count());
+    }
+
     public function test_void_sale_restores_stock(): void
     {
         $business = $this->onboard();

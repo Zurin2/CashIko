@@ -27,12 +27,6 @@ const list = ref([...props.messages])
 const sending = ref(false)
 const body = ref(null)
 
-router.on('success', () => {
-  /* Keep the page's server-sent message list in sync with fresh history. */
-  const fresh = router.page?.props?.messages
-  if (fresh) list.value = [...fresh]
-})
-
 const scrollDown = () => nextTick(() => body.value?.scrollTo({ top: body.value.scrollHeight }))
 
 watch(list, () => scrollDown(), { deep: true })

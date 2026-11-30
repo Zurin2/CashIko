@@ -13,13 +13,12 @@ class Business extends Model
 {
     protected $fillable = [
         'user_id', 'name', 'type', 'location', 'plan', 'trial_ends_at',
-        'default_due_days', 'default_reminder_tone', 'auto_remind',
+        'default_due_days', 'default_reminder_tone',
         'low_stock_threshold', 'language',
     ];
 
     protected $casts = [
         'trial_ends_at' => 'date:Y-m-d',
-        'auto_remind' => 'boolean',
         'default_due_days' => 'integer',
         'low_stock_threshold' => 'integer',
     ];
@@ -80,12 +79,16 @@ class Business extends Model
     }
 
     /** Ensure the default paid-methods exist (idempotent). Utang is a debt record, not a method. */
+    /**
+     * Guarantee the two methods every sale can fall back on. Anything else
+     * (Maya, custom e-wallets) is the owner's choice and can be deleted for
+     * good, so it is seeded once at onboarding and never re-created here.
+     */
     public function ensurePaymentMethods(): void
     {
         $defaults = [
             ['code' => 'cash', 'label' => 'Cash', 'sort' => 1],
             ['code' => 'gcash', 'label' => 'GCash', 'sort' => 2],
-            ['code' => 'maya', 'label' => 'Maya', 'sort' => 3],
         ];
 
         foreach ($defaults as $d) {

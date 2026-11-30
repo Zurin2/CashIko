@@ -51,6 +51,7 @@ Route::middleware(['auth', 'business'])->group(function () {
     Route::post('/products/{product}', [ProductController::class, 'update'])->name('products.update');
     Route::delete('/products/{product}', [ProductController::class, 'destroy'])->name('products.destroy');
     Route::post('/products/{product}/restock', [ProductController::class, 'restock'])->name('products.restock');
+    Route::post('/stock/bulk-restock', [ProductController::class, 'bulkRestock'])->name('stock.bulk-restock');
     Route::post('/photos', [ProductController::class, 'uploadPhoto'])->name('photos.store');
 
     // Categories & units (owner-managed terms for the Stock page)
@@ -73,6 +74,7 @@ Route::middleware(['auth', 'business'])->group(function () {
     // Insights
     Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');
     Route::get('/reports/csv', [ReportsController::class, 'csv'])->name('reports.csv');
+    Route::get('/reports/print', [ReportsController::class, 'print'])->name('reports.print');
     Route::get('/daily', [DailyController::class, 'index'])->name('daily.index');
 
     // Branches (prem, §8.11)

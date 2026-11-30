@@ -11,7 +11,7 @@ import { computed, onMounted, ref } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import {
   Plus, Boxes, Search, Pencil, Trash2, Camera, X as XMark,
-  SlidersHorizontal, Check,
+  SlidersHorizontal, Check, PackagePlus,
 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import EmptyState from '@/Components/EmptyState.vue'
@@ -208,6 +208,60 @@ const saveRestock = () => {
   })
 }
 
+/* Bulk restock: one sheet, many products at once. */
+const showBulk = ref(false)
+const bulkSupplier = ref('')
+const bulkRows = ref([])
+const savingBulk = ref(false)
+const bulkErrors = ref({})
+
+const openBulk = () => {
+  bulkSupplier.value = ''
+  bulkErrors.value = {}
+  bulkRows.value = (props.products || []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    unit: p.unit,
+    quantity: p.quantity,
+    cost_price: p.cost_price,
+    add: '',
+    new_cost: p.cost_price,
+  }))
+  showBulk.value = true
+}
+
+const bulkLines = computed(() => bulkRows.value.filter((r) => Number(r.add) > 0))
+
+const bulkTotal = computed(() =>
+  bulkLines.value.reduce((sum, r) => sum + Number(r.add) * Number(r.new_cost || 0), 0)
+)
+
+const saveBulk = () => {
+  if (!bulkLines.value.length) {
+    bulkErrors.value = { items: t('Enter a quantity for at least one product.') }
+    return
+  }
+  bulkErrors.value = {}
+  savingBulk.value = true
+  router.post(
+    route('stock.bulk-restock', { branch: branchParam.value }),
+    {
+      supplier: bulkSupplier.value || null,
+      items: bulkLines.value.map((r) => ({
+        id: r.id,
+        quantity: Number(r.add),
+        cost_price: r.new_cost === '' ? null : Number(r.new_cost),
+      })),
+    },
+    {
+      preserveState: true,
+      only: ['products', 'categories', 'units', 'filters'],
+      onSuccess: () => { showBulk.value = false; savingBulk.value = false },
+      onError: (e) => { savingBulk.value = false; bulkErrors.value = e },
+    }
+  )
+}
+
 /* ---- Categories & units (owner-managed) ---- */
 const showManage = ref(false)
 const drafts = ref({ category: '', unit: '' })
@@ -289,6 +343,14 @@ onMounted(() => {
       <header class="mb-4 flex items-center justify-between gap-2">
         <h1 class="text-xl font-bold text-forest-dark">{{ t('Stock') }}</h1>
         <div class="flex items-center gap-2">
+          <button
+            class="grid h-10 w-10 place-items-center rounded-xl border border-warm bg-white text-forest-dark transition-colors duration-150 hover:bg-cream active:scale-95"
+            :aria-label="t('Bulk restock')"
+            :title="t('Bulk restock')"
+            @click="openBulk"
+          >
+            <PackagePlus class="h-4 w-4" />
+          </button>
           <button
             class="grid h-10 w-10 place-items-center rounded-xl border border-warm bg-white text-forest-dark transition-colors duration-150 hover:bg-cream active:scale-95"
             :aria-label="t('Categories & units')"
@@ -457,6 +519,43 @@ onMounted(() => {
       <div class="mt-3 rounded-xl bg-forest/5 p-3 text-xs font-medium text-forest-muted">
         {{ t('New stock level:') }} <b class="text-forest-dark">{{ newStock }} {{ restockTarget?.unit }}</b>
         · {{ t('Cost in P&L:') }} <b class="text-forest-dark">{{ peso(Number(restockForm.quantity || 0) * Number(restockForm.cost_price || 0)) }}</b>
+      </div>
+    </Sheet>
+
+    <!-- Bulk restock: many products, one supplier, one expense line each -->
+    <Sheet :open="showBulk" :title="t('Bulk restock')" :action-label="savingBulk ? t('Saving…') : t('Save restock')" :action-disabled="savingBulk" @close="showBulk = false" @submit="saveBulk">
+      <FormErrors :errors="bulkErrors" />
+      <p class="mb-3 text-[11px] leading-snug text-forest-muted">
+        {{ t('Type how many you received. Products left at 0 are skipped.') }}
+      </p>
+      <div class="mb-3">
+        <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Supplier (optional)') }}</label>
+        <input class="input" v-model="bulkSupplier" :placeholder="t('e.g. Divisoria supplier')" />
+      </div>
+
+      <div v-if="bulkRows.length" class="-mx-1 max-h-[46vh] space-y-2 overflow-y-auto px-1">
+        <div v-for="r in bulkRows" :key="r.id" class="rounded-xl border border-warm bg-cream/40 p-2.5" :class="Number(r.add) > 0 ? 'border-forest/40 bg-forest/5' : ''">
+          <div class="mb-2 flex items-baseline justify-between gap-2">
+            <span class="min-w-0 truncate text-sm font-semibold text-forest-dark">{{ r.name }}</span>
+            <span class="shrink-0 text-[11px] text-forest-muted">{{ r.quantity }} {{ r.unit }}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-forest-muted">{{ t('Add qty') }}</label>
+              <input class="input !h-10 !py-0 text-center font-bold" inputmode="numeric" v-model="r.add" placeholder="0" />
+            </div>
+            <div>
+              <label class="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-forest-muted">{{ t('Cost each') }}</label>
+              <input class="input !h-10 !py-0 text-center" inputmode="decimal" v-model="r.new_cost" placeholder="₱0.00" />
+            </div>
+          </div>
+        </div>
+      </div>
+      <EmptyState v-else :icon="Boxes" :title="t('No products to restock')" :subtitle="t('Add a product first.')" class="mt-2" />
+
+      <div class="mt-3 rounded-xl bg-forest/5 p-3 text-xs font-medium text-forest-muted">
+        {{ t('Products in this restock:') }} <b class="text-forest-dark">{{ bulkLines.length }}</b>
+        · {{ t('Cost in P&L:') }} <b class="text-forest-dark">{{ peso(bulkTotal) }}</b>
       </div>
     </Sheet>
 

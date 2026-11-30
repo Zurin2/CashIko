@@ -47,21 +47,22 @@ class Period
     }
 
     /**
-     * Branch scoping (§7.12): ?branch=all|<id>. Invalid ids fall back to "all".
+     * Branch scoping (§7.12): ?branch=all|<id>. Invalid or inactive ids fall
+     * back to "all" — a deactivated branch is out of the dropdowns, so it must
+     * not keep scoping the numbers either.
      * Returns [branchId|null(all), appliedId|null for writes fallback].
      */
     public static function branch($business, ?string $param): array
     {
         $selected = null; // null = all branches
-        $fallback = null; // write attribution fallback (first branch)
 
         if ($param && $param !== 'all') {
-            $branch = $business->branches()->find($param);
+            $branch = $business->branches()->where('is_active', true)->find($param);
             $selected = $branch?->id;
         }
 
-        $first = $business->branches()->first();
-        $fallback = $first?->id;
+        $fallback = $business->branches()->where('is_active', true)->orderBy('created_at')->first()?->id
+            ?? $business->branches()->orderBy('created_at')->first()?->id;
 
         return [$selected, $fallback];
     }

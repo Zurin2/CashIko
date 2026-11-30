@@ -42,7 +42,6 @@ class OnboardingController extends Controller
                 'trial_ends_at' => now()->addDays(14)->toDateString(),
                 'default_due_days' => 7,
                 'default_reminder_tone' => 'gentle',
-                'auto_remind' => false,
                 'low_stock_threshold' => 5,
                 'language' => 'english',
             ]);
@@ -55,6 +54,14 @@ class OnboardingController extends Controller
             }
 
             $business->branches()->createMany($branches->all());
+
+            // Starter methods. Cash and GCash are permanent; Maya is only a
+            // convenience here and the owner can delete it later.
+            $business->paymentMethods()->createMany([
+                ['code' => 'cash', 'label' => 'Cash', 'sort' => 1],
+                ['code' => 'gcash', 'label' => 'GCash', 'sort' => 2],
+                ['code' => 'maya', 'label' => 'Maya', 'sort' => 3],
+            ]);
 
             return $business;
         });

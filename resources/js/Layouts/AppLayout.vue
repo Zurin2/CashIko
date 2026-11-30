@@ -31,9 +31,16 @@ const showBranchSelect = computed(() => isPremium.value && activeBranches.value.
 
 /* selectedBranch: in-memory only, not persisted (spec §10). */
 const branchParam = ref(new URLSearchParams(window.location.search).get('branch') || 'all')
+
+/* A deactivated branch is gone from the list, so a stale ?branch= shows "All". */
+const selectedBranch = computed(() =>
+  branchParam.value === 'all' || activeBranches.value.some((b) => String(b.id) === String(branchParam.value))
+    ? branchParam.value
+    : 'all'
+)
 const url = (path, query = {}) => {
-  if (showBranchSelect.value && branchParam.value) {
-    query = { branch: branchParam.value, ...query }
+  if (showBranchSelect.value && selectedBranch.value !== 'all') {
+    query = { branch: selectedBranch.value, ...query }
   }
   return route(path, query)
 }
@@ -69,12 +76,13 @@ const sidebar = [
   { label: t('Settings'), href: url('settings.index') },
 ]
 
-const fabButtons = [
+/* Three core writes, plus the assistant for premium shops only. */
+const fabButtons = computed(() => [
   { label: t('Add Sale'), href: url('sales.index', { new: 1 }) },
   { label: t('Add Debt'), href: url('utang.index', { new: 1 }) },
-  { label: t('Restock'), href: url('stock.index', { restock: 1 }) },
   { label: t('Add Expense'), href: url('expenses.index', { new: 1 }) },
-]
+  ...(isPremium.value ? [{ label: t('Ask CashIko'), href: url('assistant.index') }] : []),
+])
 
 const logout = () => router.post(route('logout'))
 
@@ -156,13 +164,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <select
           v-if="showBranchSelect"
           class="input !h-11 w-auto max-w-[10rem] shrink-0 py-0 text-base"
-          :value="branchParam"
+          :value="selectedBranch"
           :aria-label="t('All Branches')"
           @change="onBranchChange"
         >
           <option value="all">{{ t('All Branches') }}</option>
-          <option v-for="b in branches" :key="b.id" :value="b.id">
-            {{ b.name }}<template v-if="!b.is_active"> {{ t('(Inactive)') }}</template>
+          <option v-for="b in activeBranches" :key="b.id" :value="b.id">
+            {{ b.name }}
           </option>
         </select>
       </div>

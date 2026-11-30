@@ -50,7 +50,6 @@ class HandleInertiaRequests extends Middleware
             'trial_ends_at' => $b->trial_ends_at?->toDateString(),
             'default_due_days' => $b->default_due_days,
             'default_reminder_tone' => $b->default_reminder_tone,
-            'auto_remind' => $b->auto_remind,
             'low_stock_threshold' => $b->low_stock_threshold,
             'language' => $b->language,
         ];

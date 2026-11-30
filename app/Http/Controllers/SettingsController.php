@@ -33,7 +33,6 @@ class SettingsController extends Controller
             'location' => 'required|string|max:120',
             'default_due_days' => 'required|integer|min:1|max:365',
             'default_reminder_tone' => 'required|in:gentle,firm',
-            'auto_remind' => 'boolean',
             'low_stock_threshold' => 'required|integer|min:0|max:1000',
             'language' => 'required|in:english,filipino',
         ]);
@@ -104,13 +103,13 @@ class SettingsController extends Controller
         return redirect()->to('/settings')->with('success', __(':label added.', ['label' => $method->label]));
     }
 
-    /** Only custom methods are removable. */
+    /** Cash and GCash are the two methods every shop needs — the rest can go. */
     public function destroyPaymentMethod(Request $request, PaymentMethod $method)
     {
         abort_unless($method->business_id === $request->user()->business->id, 403);
 
-        if (! str_starts_with($method->code, 'custom-')) {
-            return back()->with('error', __('Default payment methods cannot be deleted.'));
+        if ($method->isCash() || $method->code === 'gcash') {
+            return back()->with('error', __(':label is required and cannot be deleted.', ['label' => $method->label]));
         }
 
         if ($method->qr_path) {
@@ -132,6 +131,7 @@ class SettingsController extends Controller
             'is_active' => $m->is_active,
             'is_default' => ! str_starts_with($m->code, 'custom-'),
             'is_cash' => $m->isCash(),
+            'is_locked' => $m->isCash() || $m->code === 'gcash',
             'qr_url' => $m->qrUrl(),
         ];
     }

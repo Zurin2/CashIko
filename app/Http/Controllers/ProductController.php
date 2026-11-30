@@ -244,6 +244,80 @@ class ProductController extends Controller
         return redirect()->to('/stock')->with('success', __(':name restocked — expense logged too.', ['name' => $product->name]));
     }
 
+    /**
+     * Bulk restock: one sheet, many products. Each line with a quantity gets its
+     * own stock movement and expense, so the P&L stays per-product exactly like
+     * a single restock. Lines left at 0 are skipped.
+     */
+    public function bulkRestock(Request $request)
+    {
+        $business = $request->user()->business;
+
+        $data = $request->validate([
+            'supplier' => 'nullable|string|max:120',
+            'items' => 'required|array|min:1',
+            'items.*.id' => 'required|integer',
+            'items.*.quantity' => 'required|numeric|min:0',
+            'items.*.cost_price' => 'nullable|numeric|min:0',
+        ]);
+
+        $lines = collect($data['items'])
+            ->filter(fn ($line) => (float) $line['quantity'] > 0)
+            ->keyBy('id');
+
+        if ($lines->isEmpty()) {
+            return back()->with('error', __('Enter a quantity for at least one product.'));
+        }
+
+        [, $fallback] = Period::branch($business, $request->query('branch'));
+        $supplier = $data['supplier'] ?? null;
+        $count = 0;
+        $total = 0.0;
+
+        DB::transaction(function () use ($business, $lines, $fallback, $supplier, &$count, &$total) {
+            foreach ($business->products()->whereIn('id', $lines->keys())->get() as $product) {
+                $line = $lines[$product->id];
+                $quantity = (float) $line['quantity'];
+                $cost = isset($line['cost_price']) && $line['cost_price'] !== ''
+                    ? (float) $line['cost_price']
+                    : (float) $product->cost_price;
+                $branchId = $product->branch_id ?: $fallback;
+
+                $product->increment('quantity', $quantity);
+                $product->update(['cost_price' => $cost]);
+
+                StockMovement::create([
+                    'business_id' => $business->id,
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'branch_id' => $branchId,
+                    'type' => 'restock',
+                    'quantity_change' => $quantity,
+                    'cost_price' => $cost,
+                    'supplier' => $supplier,
+                    'date' => now()->toDateString(),
+                ]);
+
+                Expense::create([
+                    'business_id' => $business->id,
+                    'branch_id' => $branchId,
+                    'amount' => round($quantity * $cost, 2),
+                    'category' => 'Restock/Supplies',
+                    'date' => now()->toDateString(),
+                    'note' => "Restock {$product->name}".($supplier ? " · {$supplier}" : ''),
+                ]);
+
+                $count++;
+                $total += round($quantity * $cost, 2);
+            }
+        });
+
+        return redirect()->to('/stock')->with('success', __(':count products restocked — ₱:total logged as expense.', [
+            'count' => $count,
+            'total' => number_format($total, 2),
+        ]));
+    }
+
     /** Private photo upload → path; the product stores photo_path. */
     public function uploadPhoto(Request $request)
     {

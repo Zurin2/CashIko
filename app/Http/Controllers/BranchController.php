@@ -40,6 +40,7 @@ class BranchController extends Controller
                 'barangay' => $b->barangay,
                 'city' => $b->city,
                 'is_active' => $b->is_active,
+                'has_data' => $this->hasRecords($business, $b->id),
                 'stats' => $stats[$b->id],
             ]),
         ]);
@@ -79,10 +80,29 @@ class BranchController extends Controller
             return redirect()->to('/branches')->with('error', __('Cannot delete the :name branch.', ['name' => $mainName]));
         }
 
-        // Deactivation never touches historical records; delete is soft via is_active.
-        $branch->update(['is_active' => false]);
+        // A branch with history is deactivated, never deleted: sales, stock,
+        // expenses and utang point at it, and a hard delete would orphan them.
+        // An empty branch (created by mistake, or emptied before any sale) is
+        // deleted for real.
+        if ($this->hasRecords($business, $branch->id)) {
+            $branch->update(['is_active' => false]);
 
-        return redirect()->to('/branches')->with('success', __('Branch :name deactivated.', ['name' => $branch->name]));
+            return redirect()->to('/branches')->with('success', __('Branch :name has records, so it was deactivated instead of deleted.', ['name' => $branch->name]));
+        }
+
+        $branch->delete();
+
+        return redirect()->to('/branches')->with('success', __('Branch :name deleted.', ['name' => $branch->name]));
+    }
+
+    /** Does any tenant record still point at this branch? */
+    private function hasRecords($business, int $branchId): bool
+    {
+        return $business->sales()->whereBranchId($branchId)->exists()
+            || $business->products()->whereBranchId($branchId)->exists()
+            || $business->expenses()->whereBranchId($branchId)->exists()
+            || $business->utangEntries()->whereBranchId($branchId)->exists()
+            || $business->stockMovements()->whereBranchId($branchId)->exists();
     }
 
     private function validated(Request $request, bool $main = false): array
