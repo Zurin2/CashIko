@@ -37,8 +37,9 @@ trial expiry.
 2. **Render** — New → Blueprint → select this repo. Render reads `render.yaml`
    and prompts for every `sync: false` value. Paste from
    `.env.production.example`.
-3. **Migrations** — pre-deploy commands are a paid-plan feature, so on the free
-   plan run them once from your machine:
+3. **Migrations** — the image runs `php artisan migrate --force` on every boot
+   (`AUTORUN_LARAVEL_MIGRATION=true` in `Dockerfile`), so each deploy applies
+   any new migration by itself. To run one by hand from your machine:
 
    ```powershell
    $env:DB_CONNECTION="pgsql"; $env:DB_URL="postgresql://postgres.<ref>:<pw>@aws-0-<region>.pooler.supabase.com:5432/postgres"
@@ -46,8 +47,7 @@ trial expiry.
    php -d extension=pdo_pgsql artisan migrate --force
    ```
 
-   Re-run it whenever a migration is added. Switch `plan` to `starter` and
-   uncomment `preDeployCommand` in `render.yaml` to automate this.
+   Any migration added later is picked up by the next deploy; no manual step.
 4. **First boot** — open the Render URL, register an account, and complete
    onboarding. The first request after 15 idle minutes takes ~1 minute while
    the free instance wakes.
@@ -58,7 +58,7 @@ trial expiry.
 | :--- | :--- | :--- |
 | RAM / CPU | 512 MB / 0.1 shared | 512 MB / 0.5 |
 | Idle behaviour | Spins down after 15 min, ~1 min wake | Always on |
-| Pre-deploy migrations | ✗ (run manually) | ✓ |
+| Pre-deploy migrations | ✓ (on container boot) | ✓ |
 | Background worker / cron | ✗ | ✓ |
 | Persistent disk | ✗ (not needed — uploads go to Supabase) | $0.25/GB |
 | SSH / one-off jobs | ✗ | ✓ |

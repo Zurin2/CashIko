@@ -26,7 +26,7 @@ FROM serversideup/php:8.3-fpm-nginx AS app
 
 ENV PHP_OPCACHE_ENABLE=1 \
     AUTORUN_ENABLED=true \
-    AUTORUN_LARAVEL_MIGRATION=false
+    AUTORUN_LARAVEL_MIGRATION=true
 
 WORKDIR /var/www/html
 

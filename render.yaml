@@ -16,8 +16,10 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /up
-    # Pre-deploy commands are paid-plan only. On `free`, run migrations from
-    # your machine (see DEPLOY.md). Uncomment together with `plan: starter`.
+    # Pre-deploy commands are paid-plan only. The image runs
+    # `php artisan migrate --force` on boot instead (Dockerfile), so a free
+    # plan deploy still applies new migrations. Uncomment together with
+    # `plan: starter` if you prefer a pre-deploy gate.
     # preDeployCommand: php artisan migrate --force
     autoDeploy: true
     envVars:
