@@ -2,7 +2,7 @@
 /** Gastos (§8.8). */
 import { computed, onMounted, ref } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
-import { Plus, ReceiptText, Trash2 } from 'lucide-vue-next'
+import { Plus, ReceiptText, Trash2, SlidersHorizontal, Pencil, Check, X } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import Sheet from '@/Components/Sheet.vue'
@@ -12,7 +12,13 @@ import Toaster from '@/Components/Toaster.vue'
 import { peso, friendlyDate, todayISO } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
-const props = defineProps({ expenses: Array, total: Number, categories: Array, filters: Object })
+const props = defineProps({
+  expenses: Array,
+  total: Number,
+  categories: Array,
+  categoryList: { type: Array, default: () => [] },
+  filters: Object,
+})
 
 const branchParam = ref(new URLSearchParams(window.location.search).get('branch') || 'all')
 const ranges = [{ key: 'today', label: 'Today' }, { key: 'week', label: 'This week' }, { key: 'month', label: 'This month' }, { key: 'all', label: 'All' }]
@@ -85,6 +91,53 @@ const remove = (e) =>
 
 const label = (e) => e.custom_category || e.category
 
+/* ---- Expense categories (owner-managed, same pattern as stock terms) ---- */
+const showManage = ref(false)
+const draft = ref('')
+const editTerm = ref(null) // { id, name }
+
+const openManage = () => {
+  editTerm.value = null
+  draft.value = ''
+  showManage.value = true
+}
+
+const addTerm = () => {
+  const name = draft.value.trim()
+  if (!name) return
+  router.post(route('expense-categories.store'), { name }, {
+    preserveState: true,
+    preserveScroll: true,
+    only: ['categories', 'categoryList'],
+    onSuccess: () => (draft.value = ''),
+  })
+}
+
+const saveTerm = () => {
+  const name = (editTerm.value?.name || '').trim()
+  if (!name) return
+  router.put(route('expense-categories.update', editTerm.value.id), { name }, {
+    preserveState: true,
+    preserveScroll: true,
+    // A rename rewrites every expense that used the old spelling.
+    only: ['categories', 'categoryList', 'expenses', 'total'],
+    onSuccess: () => (editTerm.value = null),
+  })
+}
+
+const askDeleteTerm = (row) =>
+  (pending.value = {
+    title: t('Remove category?'),
+    message: t('{name} will no longer be offered when adding expenses.', { name: row.name }),
+    confirmLabel: t('Remove'),
+    run: () =>
+      router.delete(route('expense-categories.destroy', row.id), {
+        preserveState: true,
+        preserveScroll: true,
+        only: ['categories', 'categoryList'],
+      }),
+  })
+
 onMounted(() => {
   if (new URLSearchParams(window.location.search).has('new')) openAdd()
 })
@@ -97,9 +150,19 @@ onMounted(() => {
     <div class="md:max-w-3xl mx-auto">
       <header class="mb-4 flex items-center justify-between">
         <h1 class="text-xl font-bold text-forest-dark">{{ t('Expenses') }}</h1>
-        <button class="flex h-10 items-center gap-1 rounded-xl bg-forest px-4 text-sm font-semibold text-white active:scale-[0.98]" @click="openAdd">
-          <Plus class="h-4 w-4" /> {{ t('Add expense') }}
-        </button>
+        <div class="flex items-center gap-2">
+          <button
+            class="grid h-10 w-10 place-items-center rounded-xl border border-warm bg-white text-forest-dark transition-colors duration-150 hover:bg-cream active:scale-95"
+            :aria-label="t('Expense categories')"
+            :title="t('Expense categories')"
+            @click="openManage"
+          >
+            <SlidersHorizontal class="h-4 w-4" />
+          </button>
+          <button class="flex h-10 items-center gap-1 rounded-xl bg-forest px-4 text-sm font-semibold text-white active:scale-[0.98]" @click="openAdd">
+            <Plus class="h-4 w-4" /> {{ t('Add expense') }}
+          </button>
+        </div>
       </header>
 
       <div class="mb-3 rounded-2xl border border-warm bg-white px-4 py-3 shadow-card">
@@ -144,6 +207,63 @@ onMounted(() => {
       <input class="input mb-3" type="date" v-model="form.date" />
       <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Note (optional)') }}</label>
       <input class="input" v-model="form.note" :placeholder="t('e.g. half-month electricity bill')" />
+    </Sheet>
+
+    <!-- Expense categories -->
+    <Sheet :open="showManage" :title="t('Expense categories')" @close="showManage = false">
+      <p class="mb-4 text-[11px] leading-snug text-forest-muted">
+        {{ t('These are the choices offered when logging an expense. Renaming updates every expense that uses the old name.') }}
+      </p>
+
+      <div class="flex gap-2">
+        <input class="input flex-1" v-model="draft" :placeholder="t('e.g. Load for helpers')" @keyup.enter="addTerm" />
+        <button
+          class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-forest text-white transition active:scale-95 disabled:opacity-40"
+          :disabled="!draft.trim()"
+          :aria-label="t('Add')"
+          @click="addTerm"
+        >
+          <Plus class="h-5 w-5" />
+        </button>
+      </div>
+
+      <ul class="mt-2 overflow-hidden rounded-xl border border-warm bg-white">
+        <li v-for="row in props.categoryList" :key="row.id" class="flex items-center gap-2 border-b border-warm/70 px-3 py-2 last:border-0">
+          <template v-if="editTerm?.id === row.id">
+            <input class="input !h-9 flex-1 !py-0" v-model="editTerm.name" @keyup.enter="saveTerm" />
+            <button class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-forest text-white active:scale-95" :aria-label="t('Save')" @click="saveTerm">
+              <Check class="h-4 w-4" />
+            </button>
+            <button class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-cream text-forest-dark active:scale-95" :aria-label="t('Cancel')" @click="editTerm = null">
+              <X class="h-4 w-4" />
+            </button>
+          </template>
+          <template v-else>
+            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-forest-dark">{{ row.name }}</span>
+            <span v-if="row.used" class="shrink-0 rounded-full bg-cream px-2 py-0.5 text-[10px] font-bold text-forest-muted">
+              {{ t('{count} in use', { count: row.used }) }}
+            </span>
+            <button
+              class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-forest-muted transition-colors hover:bg-cream hover:text-forest"
+              :aria-label="t('Rename')"
+              @click="editTerm = { id: row.id, name: row.name }"
+            >
+              <Pencil class="h-4 w-4" />
+            </button>
+            <button
+              class="grid h-9 w-9 shrink-0 place-items-center rounded-lg transition-colors disabled:opacity-25"
+              :class="row.used ? 'text-stone-300' : 'text-red-500 hover:bg-red-50'"
+              :disabled="row.used > 0"
+              :title="row.used ? t('In use — rename it instead') : t('Remove')"
+              :aria-label="t('Remove')"
+              @click="askDeleteTerm(row)"
+            >
+              <Trash2 class="h-4 w-4" />
+            </button>
+          </template>
+        </li>
+        <li v-if="!props.categoryList.length" class="px-3 py-3 text-xs text-forest-muted">{{ t('Nothing here yet.') }}</li>
+      </ul>
     </Sheet>
 
     <ConfirmDialog

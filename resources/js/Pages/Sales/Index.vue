@@ -164,7 +164,7 @@ const voidSale = async () => {
       </div>
     </Sheet>
 
-    <SaleSheet v-model:open="openPos" :products="props.products" :customers="props.customers" :methods="props.methods || []" />
+    <SaleSheet v-model:open="openPos" :products="props.products" :customers="props.customers" :methods="props.methods || []" :branch="branchParam" />
 
     <ConfirmDialog
       :open="!!pending"

@@ -352,12 +352,69 @@ class CashIkoFlowTest extends TestCase
         $service = app(\App\Services\AssistantService::class);
 
         $english = $service->answer($business, 'How much profit did I make?');
-        $this->assertStringContainsString('this week', $english);
-        $this->assertStringNotContainsString('Kumita', $english);
+        $this->assertStringContainsString('this month', $english);
+        $this->assertStringNotContainsString('Ang kita', $english);
 
         $business->update(['language' => 'filipino']);
         $filipino = $service->answer($business->fresh(), 'Magkano ang kita ko?');
-        $this->assertStringContainsString('Kumita', $filipino);
+        $this->assertStringContainsString('Ang kita mo', $filipino);
+    }
+
+    public function test_assistant_answers_utang_questions_from_real_data(): void
+    {
+        config(['services.gemini.key' => null, 'services.assistant.url' => null, 'services.assistant.key' => null]);
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $owner = $business->owner;
+
+        foreach ([['Mang Tomas', 500], ['Aling Rosa', 80], ['Nena Cruz', 250]] as [$name, $amount]) {
+            $this->actingAs($owner)->from('/utang')->post('/utang', [
+                'new_customer' => ['name' => $name],
+                'amount' => $amount,
+            ])->assertRedirect('/utang');
+        }
+
+        $service = app(\App\Services\AssistantService::class);
+
+        $biggest = $service->answer($business->fresh(), 'Who has the biggest utang?');
+        $this->assertStringContainsString('Mang Tomas', $biggest);
+        $this->assertStringContainsString('₱500.00', $biggest);
+        $this->assertStringNotContainsString('Aling Rosa', $biggest);
+
+        $lowest = $service->answer($business->fresh(), 'Who has the lowest utang?');
+        $this->assertStringContainsString('Aling Rosa', $lowest);
+        $this->assertStringContainsString('₱80.00', $lowest);
+        $this->assertStringNotContainsString('Mang Tomas', $lowest);
+
+        $both = $service->answer($business->fresh(), 'Who has the biggest and lowest utang?');
+        $this->assertStringContainsString('Mang Tomas', $both);
+        $this->assertStringContainsString('Aling Rosa', $both);
+
+        $named = $service->answer($business->fresh(), 'How much does Nena Cruz owe?');
+        $this->assertStringContainsString('Nena Cruz owes ₱250.00', $named);
+    }
+
+    public function test_assistant_answers_stock_and_branch_questions_without_tips(): void
+    {
+        config(['services.gemini.key' => null, 'services.assistant.url' => null, 'services.assistant.key' => null]);
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $business->products()->where('name', 'Kape 3-in-1')->update(['quantity' => 1]);
+        $branches = $business->branches()->orderBy('id')->get();
+
+        $service = app(\App\Services\AssistantService::class);
+
+        $stock = $service->answer($business->fresh(), 'What is running low?');
+        $this->assertStringContainsString('Kape 3-in-1', $stock);
+        $this->assertStringContainsString('left', $stock);
+
+        $branchesAnswer = $service->answer($business->fresh(), 'Compare my branches.');
+        foreach ($branches as $branch) {
+            $this->assertStringContainsString($branch->name, $branchesAnswer);
+        }
+        $this->assertStringContainsString('Highest sales', $branchesAnswer);
     }
 
     public function test_maya_can_be_deleted_for_good_but_cash_and_gcash_cannot(): void
@@ -612,5 +669,97 @@ class CashIkoFlowTest extends TestCase
                 ->where('products.0.name', 'Kape 3-in-1')
                 ->has('products', 1)
             );
+    }
+
+    /** Owner picks a branch in the top bar: new products, sales and expenses land there. */
+    public function test_owner_writes_land_on_the_branch_selected_in_the_top_bar(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+        $stall = $business->branches()->orderBy('id')->get()[1];
+
+        $this->actingAs($owner)->post('/products', [
+            'name' => 'Branch 2 Load',
+            'unit' => 'piece',
+            'quantity' => 5,
+            'cost_price' => 10,
+            'selling_price' => 15,
+            'branch' => $stall->id,
+        ])->assertRedirect('/stock');
+
+        $product = $business->products()->where('name', 'Branch 2 Load')->firstOrFail();
+        $this->assertSame($stall->id, $product->branch_id);
+
+        $this->actingAs($owner)->post('/expenses', [
+            'amount' => 99,
+            'category' => 'Utilities',
+            'date' => now()->toDateString(),
+            'branch' => $stall->id,
+        ])->assertRedirect('/expenses');
+
+        $this->assertSame($stall->id, $business->expenses()->latest('id')->first()->branch_id);
+
+        $this->actingAs($owner)->post('/sales', [
+            'items' => [['product_id' => $product->id, 'quantity' => 1]],
+            'payment_type' => 'cash',
+            'branch' => $stall->id,
+        ])->assertRedirect('/sales');
+
+        $this->assertSame($stall->id, $business->sales()->latest('id')->first()->branch_id);
+    }
+
+    public function test_expense_categories_add_rename_and_respect_usage(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->get('/expenses'); // seed the default list
+
+        // "Other" plus a typed name becomes a real category on the list.
+        $this->actingAs($owner)->post('/expenses', [
+            'amount' => 120,
+            'category' => 'Other',
+            'custom_category' => 'Load sa tindahan',
+            'date' => now()->toDateString(),
+        ])->assertRedirect('/expenses');
+
+        $expense = $business->expenses()->latest('id')->firstOrFail();
+        $this->assertSame('Load sa tindahan', $expense->category);
+        $this->assertNull($expense->custom_category);
+
+        $category = $business->expenseCategories()->where('name', 'Load sa tindahan')->firstOrFail();
+
+        $this->actingAs($owner)->put("/expense-categories/{$category->id}", ['name' => 'Cellphone Load'])
+            ->assertRedirect();
+        $this->assertSame('Cellphone Load', $expense->fresh()->category);
+
+        // Still pointed at by an expense: deleting is refused.
+        $this->actingAs($owner)->delete("/expense-categories/{$category->id}")->assertSessionHas('error');
+        $this->assertDatabaseHas('expense_categories', ['id' => $category->id]);
+    }
+
+    public function test_custom_due_window_applies_to_a_customers_next_utang(): void
+    {
+        $business = $this->onboard();
+        $owner = $business->owner;
+
+        $this->actingAs($owner)->from('/utang')->post('/utang', [
+            'new_customer' => ['name' => 'Mang Tomas'],
+            'amount' => 100,
+        ])->assertRedirect('/utang');
+
+        $customer = $business->customers()->where('name', 'Mang Tomas')->firstOrFail();
+
+        $this->actingAs($owner)->post("/customers/{$customer->id}/due", ['due_days' => 14])
+            ->assertRedirect();
+        $this->assertSame(14, $customer->fresh()->due_days);
+
+        $this->actingAs($owner)->from('/utang')->post('/utang', [
+            'customer_id' => $customer->id,
+            'amount' => 50,
+        ])->assertRedirect('/utang');
+
+        $entry = $business->utangEntries()->latest('id')->firstOrFail();
+        $this->assertSame(now()->addDays(14)->toDateString(), $entry->due_date->toDateString());
     }
 }

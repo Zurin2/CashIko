@@ -5,6 +5,7 @@ import { Head, router, usePage } from '@inertiajs/vue3'
 import { Plus, QrCode, RefreshCcw, ShieldCheck, LogOut, Trash2 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
+import Sheet from '@/Components/Sheet.vue'
 import FormErrors from '@/Components/FormErrors.vue'
 import Toaster from '@/Components/Toaster.vue'
 import { PH_CITIES, PH_RURAL } from '@/lib/locations'
@@ -26,7 +27,6 @@ const form = ref({
   type: business.type,
   location: business.location || '',
   default_due_days: business.default_due_days,
-  default_reminder_tone: business.default_reminder_tone,
   low_stock_threshold: business.low_stock_threshold,
   language: business.language === 'filipino' ? 'filipino' : 'english',
 })
@@ -47,26 +47,27 @@ const save = () => {
 }
 
 const pending = ref(null)
-/* Clear first, then run: the reset flow chains a second confirmation. */
 const runPending = () => {
   const job = pending.value?.run
   pending.value = null
   job?.()
 }
 
-const resetAll = () =>
-  (pending.value = {
-    title: t('Reset ALL data?'),
-    message: t('This deletes every record including the business. This cannot be undone.'),
-    confirmLabel: t('Continue'),
-    run: () =>
-      (pending.value = {
-        title: t('Last confirmation'),
-        message: t('Delete everything?'),
-        confirmLabel: t('Delete everything'),
-        run: () => router.post(route('data.reset'), {}),
-      }),
-  })
+/* Reset is gated by a typed phrase, and the server checks it again. */
+const RESET_PHRASE = 'reset my store data'
+const showReset = ref(false)
+const resetPhrase = ref('')
+const canReset = computed(() => resetPhrase.value.trim().toLowerCase() === RESET_PHRASE)
+
+const openReset = () => {
+  resetPhrase.value = ''
+  showReset.value = true
+}
+
+const doReset = () => {
+  if (!canReset.value) return
+  router.post(route('data.reset'), { confirm: resetPhrase.value.trim() })
+}
 
 const logout = () => router.post(route('logout'))
 
@@ -154,19 +155,9 @@ const removeMethod = (m) =>
 
       <section class="rounded-2xl border border-warm bg-white p-4 shadow-card">
         <h2 class="mb-3 text-sm font-bold text-forest-dark">{{ t('Utang Defaults') }}</h2>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Default due days') }}</label>
-            <input class="input" inputmode="numeric" v-model="form.default_due_days" />
-          </div>
-          <div>
-            <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Default reminder tone') }}</label>
-            <select class="input" v-model="form.default_reminder_tone">
-              <option value="gentle">{{ t('Gentle') }}</option>
-              <option value="firm">{{ t('Firm') }}</option>
-            </select>
-          </div>
-        </div>
+        <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Default due days') }}</label>
+        <input class="input" inputmode="numeric" v-model="form.default_due_days" />
+        <p class="mt-2 text-[11px] text-forest-muted">{{ t('Customers can override this with their own payment window on the Utang page.') }}</p>
       </section>
 
       <section class="rounded-2xl border border-warm bg-white p-4 shadow-card">
@@ -268,7 +259,7 @@ const removeMethod = (m) =>
       <section class="rounded-2xl border border-warm bg-white p-4 shadow-card">
         <h2 class="mb-3 text-sm font-bold text-forest-dark">{{ t('Data') }}</h2>
         <div class="flex flex-col gap-2">
-          <button class="flex h-11 items-center justify-center gap-2 rounded-xl bg-red-50 font-semibold text-red-600 hover:bg-red-100" @click="resetAll"><RefreshCcw class="h-4 w-4" /> {{ t('Reset all data') }}</button>
+          <button class="flex h-11 items-center justify-center gap-2 rounded-xl bg-red-50 font-semibold text-red-600 hover:bg-red-100" @click="openReset"><RefreshCcw class="h-4 w-4" /> {{ t('Reset all data') }}</button>
         </div>
       </section>
 
@@ -280,6 +271,22 @@ const removeMethod = (m) =>
         <LogOut class="h-4 w-4" /> {{ t('Log out') }}
       </button>
     </div>
+
+    <Sheet
+      :open="showReset"
+      :title="t('Reset all data?')"
+      :action-label="t('Reset everything')"
+      :action-disabled="!canReset"
+      @close="showReset = false"
+      @submit="doReset"
+    >
+      <p class="mb-3 text-sm leading-snug text-forest-dark">
+        {{ t('This deletes every product, sale, utang record, expense and staff login, then removes the business. This cannot be undone.') }}
+      </p>
+      <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Type {phrase} to confirm', { phrase: RESET_PHRASE }) }}</label>
+      <input class="input" v-model="resetPhrase" :placeholder="RESET_PHRASE" autocomplete="off" @keyup.enter="doReset" />
+      <p class="mt-2 text-[11px] text-forest-muted">{{ t('The button unlocks only when the phrase matches exactly.') }}</p>
+    </Sheet>
 
     <ConfirmDialog
       :open="!!pending"

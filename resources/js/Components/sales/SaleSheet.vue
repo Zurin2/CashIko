@@ -24,6 +24,7 @@ const props = defineProps({
   products: { type: Array, default: () => [] },
   customers: { type: Array, default: () => [] },
   methods: { type: Array, default: () => [] },
+  branch: { type: [String, Number], default: 'all' },
 })
 
 const emit = defineEmits(['update:open', 'saved'])
@@ -155,6 +156,7 @@ const save = () => {
     payment_type: isUtang.value ? 'utang' : payment.value,
     due_date: isUtang.value ? dueDate.value : null,
     customer_id: isUtang.value && customerMode.value === 'existing' ? customerId.value : null,
+    branch: props.branch && props.branch !== 'all' ? props.branch : null,
     new_customer:
       isUtang.value && customerMode.value === 'new'
         ? { name: newCustomer.value.name, phone: newCustomer.value.phone || null }

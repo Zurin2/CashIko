@@ -51,6 +51,7 @@ class UtangController extends Controller
                 'name' => $c->name,
                 'phone' => $c->phone,
                 'tag' => $c->tag,
+                'due_days' => $c->due_days,
                 'balance' => $balance,
                 'utang_sum' => $utangSum,
                 'paid_sum' => $paidSum,
@@ -69,6 +70,7 @@ class UtangController extends Controller
 
         return Inertia::render('Utang/Index', [
             'customers' => $rows->values(),
+            'defaultDueDays' => $business->default_due_days,
             'entries' => $entries->map(fn ($e) => [
                 'id' => $e->id,
                 'customer_id' => $e->customer_id,
@@ -97,6 +99,7 @@ class UtangController extends Controller
             'new_customer.name' => 'nullable|string|max:120',
             'new_customer.phone' => 'nullable|string|max:40',
             'new_customer.tag' => 'nullable|in:none,trusted,watch',
+            'new_customer.due_days' => 'nullable|integer|min:1|max:365',
             'amount' => 'required|numeric|min:1',
             'due_date' => 'nullable|date|after_or_equal:today',
             'branch_id' => 'nullable|integer',
@@ -109,8 +112,8 @@ class UtangController extends Controller
         }
 
         // Branch must belong to this business (same guard as the POS).
-        [$all, $fallback] = Period::branch($business, $request->query('branch'));
-        $branchId = collect([$data['branch_id'] ?? null, $fallback])->first(
+        [$all, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
+        $branchId = collect([$data['branch_id'] ?? null, $all, $fallback])->first(
             fn ($id) => $business->branches()->where('id', $id)->exists()
         );
 
@@ -121,11 +124,15 @@ class UtangController extends Controller
                 'name' => $data['new_customer']['name'] ?? 'Walk-in customer',
                 'phone' => $data['new_customer']['phone'] ?? null,
                 'tag' => $data['new_customer']['tag'] ?? 'none',
+                'due_days' => $data['new_customer']['due_days'] ?? null,
             ]);
 
         if (! $customer) {
             return back()->with('error', __('Customer not found.'));
         }
+
+        // A customer's own window wins over the shop default for a new utang.
+        $dueDays = (int) ($customer->due_days ?: ($data['new_customer']['due_days'] ?? $business->default_due_days));
 
         UtangEntry::create([
             'business_id' => $business->id,
@@ -135,7 +142,7 @@ class UtangController extends Controller
             'type' => 'utang',
             'amount' => $data['amount'],
             'date' => now()->toDateString(),
-            'due_date' => $data['due_date'] ?? now()->addDays($business->default_due_days)->toDateString(),
+            'due_date' => $data['due_date'] ?? now()->addDays($dueDays)->toDateString(),
             'note' => $data['note'] ?? null,
             'recorded_by_id' => $business->user_id,
         ]);
@@ -158,13 +165,16 @@ class UtangController extends Controller
 
         $customer = $business->customers()->findOrFail($data['customer_id']);
 
+        [$selected, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
+
         // A payment cannot exceed the outstanding utang - that would flip the
         // ledger negative and show the customer as "Up to date" while owed money.
+        // When one branch is selected, the balance is that branch's balance too.
+        $scoped = $business->utangEntries()->where('customer_id', $customer->id)
+            ->when($selected, fn ($q) => $q->whereBranchId($selected));
         $balance = round(
-            $business->utangEntries()->where('customer_id', $customer->id)
-                ->where('type', 'utang')->sum('amount')
-            - $business->utangEntries()->where('customer_id', $customer->id)
-                ->where('type', 'payment')->sum('amount'),
+            (clone $scoped)->where('type', 'utang')->sum('amount')
+            - (clone $scoped)->where('type', 'payment')->sum('amount'),
             2
         );
 
@@ -175,10 +185,12 @@ class UtangController extends Controller
             ]));
         }
 
-        [$all, $fallback] = Period::branch($business, $request->query('branch'));
-        $branchId = collect([$data['branch_id'] ?? null, $fallback])->first(
-            fn ($id) => $business->branches()->where('id', $id)->exists()
-        ) ?: $this->branchOwedMost($business, $customer) ?: $fallback;
+        $branchId = $selected
+            ?: collect([$data['branch_id'] ?? null, $fallback])->first(
+                fn ($id) => $business->branches()->where('id', $id)->exists()
+            )
+            ?: $this->branchOwedMost($business, $customer)
+            ?: $fallback;
 
         UtangEntry::create([
             'business_id' => $business->id,
@@ -213,6 +225,19 @@ class UtangController extends Controller
         $customer->update(['tag' => $data['tag']]);
 
         return back()->with('success', __('Saved: :name → :tag.', ['name' => $customer->name, 'tag' => $data['tag']]));
+    }
+
+    /** Per-customer payment window for new utang (null = shop default). */
+    public function setDueDays(Request $request, $customerId)
+    {
+        $data = $request->validate(['due_days' => 'nullable|integer|min:1|max:365']);
+
+        $customer = $request->user()->business->customers()->findOrFail($customerId);
+        $customer->update(['due_days' => $data['due_days'] ?? null]);
+
+        return back()->with('success', $customer->due_days
+            ? __(':name pays within :days days.', ['name' => $customer->name, 'days' => $customer->due_days])
+            : __(':name follows the shop default of :days days.', ['name' => $customer->name, 'days' => $request->user()->business->default_due_days]));
     }
 
     /** Void one ledger row. A POS-linked row must be voided through its sale. */

@@ -34,6 +34,7 @@ class StaffController extends Controller
                 'password' => $u->staff_password,
                 'branch_id' => $u->branch_id,
                 'branch_name' => $u->branch?->name,
+                'branch_is_active' => (bool) $u->branch?->is_active,
                 'created_at' => $u->created_at?->toDateString(),
             ]),
         ]);

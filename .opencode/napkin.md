@@ -7,8 +7,8 @@
 - Each item includes date + "Do instead".
 
 ## Execution & Validation (Highest Priority)
-1. **[2026-11-28] Verify with the two commands, always**
-   Do instead: `npm run build` then `php artisan test`; 46 tests / 241 assertions is the current green baseline.
+1. **[2026-12-09] Verify with the two commands, always**
+   Do instead: `npm run build` then `php artisan test`; 80 tests / 536 assertions is the current green baseline.
 2. **[2026-11-28] PowerShell rewrites corrupt UTF-8 and add a BOM**
    Do instead: after any `Set-Content`, strip the BOM and grep for `chr(0xE2)+chr(0x20AC)` — mojibake em dashes break `php -l` (BOM) and render as garbage.
 3. **[2026-11-28] Build hash differs Windows vs Linux**
@@ -17,6 +17,12 @@
    Do instead: regenerate the lock with `npx npm@10.9.9 install`; the image ships npm 10.9.9, local is 11.x.
 5. **[2026-11-28] PowerShell `rg` fails on nested quotes**
    Do instead: run `rg` with one simple pattern per call; no `class="..."` inside a double-quoted command.
+6. **[2026-12-09] Every write screen sends `branch`; never trust `$fallback` alone**
+   Do instead: Sales (`SaleSheet`), Stock, Expenses and Utang post `branch` from `?branch=`; controllers resolve `$selected ?: $fallback` (staff stay pinned by `Period::branch`). A bare `$fallback` writes to the first branch no matter what the owner picked.
+7. **[2026-12-09] The assistant is a deterministic intent engine, not a tip generator**
+   Do instead: extend `AssistantService::answerFromData` for new questions and add the case to `CashIkoFlowTest`; default period is "this month", Filipino uses "Ang kita mo", and answers only contain data the snapshot proves.
+8. **[2026-12-09] Data reset needs the typed phrase server-side**
+   Do instead: `DataController::reset` compares `confirm` to `reset my store data`; both the Settings sheet and the test must send it, and a wrong phrase must leave the business intact.
 
 ## UI & Mobile Guardrails
 1. **[2026-11-28] `window.confirm()` is banned — use `ConfirmDialog`**
@@ -38,7 +44,7 @@
 9. **[2026-11-28] The shell breakpoint is `lg:` (1024), content grids use `md:` (768)**
    Do instead: sidebar/header/tabs stay `lg:`; an iPad in portrait keeps the bottom tabs on purpose.
 10. **[2026-11-28] Global `button { min-height: 44px }` is the touch floor**
-    Do instead: do not re-add `tap-target` to plain buttons; it is only needed on anchors and icon-only controls. Use `h-[18px] w-[18px]` for lucide — `h-4.5` does not exist.
+    Do instead: do not re-add `tap-target` to plain buttons; it is only needed on anchors and icon-only controls. Use `h-[18px] w-[18px]` for lucide — `h-4.5` does not exist, and this lucide build has no `XMark` (import `X`).
 
 ## Domain Behavior Guardrails
 1. **[2026-11-28] Utang rows are voidable, sale-linked rows are not**
@@ -50,7 +56,7 @@
 4. **[2026-11-28] Dead stock is a 30-day clock, not a missing sale**
    Do instead: anchor on `last_sold_at ?? created_at`; a product added today is never dead, and only `quantity > 0` counts — one helper `isDeadStock()` feeds both the filter and the payload.
 5. **[2026-11-28] Categories and units are vocabulary strings, not foreign keys**
-   Do instead: keep `products.category` / `products.unit` as strings (the POS and reports read them); `stock_options` holds the lists, a rename cascades with one `UPDATE`, and a delete is refused while `used > 0`.
+   Do instead: keep `products.category` / `products.unit` as strings (the POS and reports read them); `stock_options` holds the lists, a rename cascades with one `UPDATE`, and a delete is refused while `used > 0`. Expense categories mirror the pattern in `expense_categories`, and "Other" plus a typed name is stored as a real category.
 6. **[2026-11-28] Cash is the built-in default payment method**
    Do instead: it is always active, never deletable, and never carries a QR — `PaymentMethod::qrUrl()` returns null for `code === 'cash'`.
 7. **[2026-11-28] The POS is a three-step flow on phones only**

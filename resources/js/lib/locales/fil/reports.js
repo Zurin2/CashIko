@@ -39,4 +39,9 @@ export default {
   'Enter the expense type.': 'Ilagay ang uri ng gastos.',
   'Delete this expense?': 'Burahin ang gastos na ito?',
   'Delete expense?': 'Burahin ang gastos?',
+  'Expense categories': 'Mga category ng gastos',
+  'These are the choices offered when logging an expense. Renaming updates every expense that uses the old name.':
+    'Ito ang mga pagpipilian kapag naglo-log ng gastos. Kapag pinalitan ang pangalan, maa-update ang lahat ng gastos na gumagamit nito.',
+  'e.g. Load for helpers': 'Hal. load para sa helper',
+  '{name} will no longer be offered when adding expenses.': 'Hindi na io-offer ang {name} kapag nagdadagdag ng gastos.',
 }

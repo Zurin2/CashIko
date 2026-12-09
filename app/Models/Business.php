@@ -58,6 +58,11 @@ class Business extends Model
         return $this->hasMany(Expense::class);
     }
 
+    public function expenseCategories()
+    {
+        return $this->hasMany(ExpenseCategory::class)->orderBy('name');
+    }
+
     public function stockMovements()
     {
         return $this->hasMany(StockMovement::class);

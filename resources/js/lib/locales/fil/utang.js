@@ -69,4 +69,10 @@ export default {
   '{amount} on {date} will be removed from the ledger. This cannot be undone.':
     'Mabubura sa ledger ang {amount} noong {date}. Hindi na ito maibabalik.',
   'From a sale — void the sale instead': 'Galing sa sale — i-void ang sale',
+  'Payment window (days)': 'Tagal ng bayad (araw)',
+  'Shop default ({days} days)': 'Default ng tindahan ({days} araw)',
+  'Prefilled from the customer’s payment window. You can change it for this utang.':
+    'Awtomatikong nakabase sa tagal ng bayad ng customer. Puwede mong baguhin para sa utang na ito.',
+  'New utang for {name} is due in {days} days.': 'Ang bagong utang ni {name} ay due sa {days} araw.',
+  '{name} follows the shop default: due in {days} days.': 'Si {name} ay sumusunod sa default ng tindahan: due sa {days} araw.',
 }

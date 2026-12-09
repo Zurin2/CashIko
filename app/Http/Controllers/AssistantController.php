@@ -32,14 +32,21 @@ class AssistantController extends Controller
 
         $data = $request->validate(['question' => 'required|string|max:400']);
 
-        $answer = app(AssistantService::class)->answer($business, $data['question']);
+        // Respect the branch picked in the top bar; an unknown or closed branch
+        // falls back to the whole business.
+        $branchId = $request->integer('branch') ?: null;
+        if ($branchId) {
+            $branchId = $business->branches()->where('is_active', true)->find($branchId)?->id;
+        }
+
+        $answer = app(AssistantService::class)->answer($business, $data['question'], $branchId);
 
         $business->chatMessages()->createMany([
             ['role' => 'user', 'content' => $data['question']],
             ['role' => 'assistant', 'content' => $answer],
         ]);
 
-        return redirect()->to('/assistant');
+        return redirect()->to($branchId ? '/assistant?branch='.$branchId : '/assistant');
     }
 
     public function clear(Request $request)

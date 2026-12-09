@@ -32,4 +32,8 @@ export default {
   'All Branches': 'Lahat ng Branch',
   '(Inactive)': '(Hindi Aktibo)',
   'Add': 'Magdagdag',
+  'Owner/Admin': 'May-ari/Admin',
+  'Staff': 'Staff',
+  'Staff account': 'Staff account',
+  'Owner/Admin account': 'Account ng may-ari/admin',
 }

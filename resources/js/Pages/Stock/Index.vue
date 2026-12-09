@@ -155,6 +155,7 @@ const saveProduct = () => {
     selling_price: Number(form.value.selling_price),
     low_stock_threshold: form.value.low_stock_threshold,
     branch_id: form.value.branch_id || null,
+    branch: branchParam.value !== 'all' ? branchParam.value : null,
     photo_path: form.value.photo_path || null,
     expiration_date: form.value.expiration_date || null,
     ...((editing.value ? {} : { quantity: Number(form.value.quantity) || 0 })),

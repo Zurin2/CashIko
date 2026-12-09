@@ -7,29 +7,134 @@ use App\Support\Period;
 use Illuminate\Support\Facades\Http;
 
 /**
- * "Tanong kay CashIko" (§11.1). Defaults to Google Gemini when GEMINI_API_KEY
- * is set (sharing the same key as Riff Note AI). Can also use generic OpenAI-compatible
- * endpoints (ASSISTANT_URL + ASSISTANT_KEY); without any key, a deterministic
- * summarizer answers from the same context snapshot in the app language.
+ * "Tanong kay CashIko" (§11.1).
+ *
+ * Two layers:
+ *   1. A deterministic, data-grounded answer engine. It understands the
+ *      business vocabulary (English + Filipino/Taglish), detects the intent
+ *      and the time window, and answers from the snapshot with real numbers.
+ *      This runs first so questions like "who has the biggest and lowest
+ *      utang?" are always exact, even without an API key.
+ *   2. Optional Gemini / OpenAI-compatible fallback for open-ended questions
+ *      the engine cannot classify.
+ *
+ * There are no canned tips: an answer only says what the data supports.
  */
 class AssistantService
 {
-    public function buildContext(Business $business): array
+    public function buildContext(Business $business, ?int $branchId = null): array
     {
-        $analytics = new SalesAnalyticsService;
+        $branchName = $branchId ? $business->branches()->find($branchId)?->name : null;
+        $sales = fn () => $business->sales()->active()->when($branchId, fn ($q) => $q->whereBranchId($branchId));
+        $expenses = fn () => $business->expenses()->when($branchId, fn ($q) => $q->whereBranchId($branchId));
+        $entries = fn () => $business->utangEntries()->when($branchId, fn ($q) => $q->whereBranchId($branchId));
+        $products = $business->products()->when($branchId, fn ($q) => $q->whereBranchId($branchId))->get();
 
-        $todaySales = $business->sales()->active()->where('date_time', '>=', Period::today())->get();
-        $weekSales = $business->sales()->active()->where('date_time', '>=', Period::week())->get();
-        $monthSales = $business->sales()->active()->where('date_time', '>=', Period::month())->get();
-        $monthExpenses = $business->expenses()->where('date', '>=', Period::month()->toDateString())->get();
+        $todaySales = $sales()->where('date_time', '>=', Period::today())->get();
+        $yesterdaySales = $sales()
+            ->where('date_time', '>=', Period::today()->subDay())
+            ->where('date_time', '<', Period::today())
+            ->get();
+        $weekSales = $sales()->where('date_time', '>=', Period::week())->get();
+        $monthSales = $sales()->where('date_time', '>=', Period::month())->get();
+        $allSales = $sales()->get();
 
-        $entries = $business->utangEntries()->get();
-        $owers = $entries->groupBy('customer_name')->map(function ($g) {
-            return round($g->where('type', 'utang')->sum('amount') - $g->where('type', 'payment')->sum('amount'), 2);
-        })->filter(fn ($b) => $b > 0.009)->sortDesc();
+        $todayExpenses = $expenses()->where('date', '>=', Period::today()->toDateString())->get();
+        $weekExpenses = $expenses()->where('date', '>=', Period::week()->toDateString())->get();
+        $monthExpenses = $expenses()->where('date', '>=', Period::month()->toDateString())->get();
+
+        $ledger = $entries()->get();
+        $ledgerByCustomer = $ledger->groupBy(fn ($e) => $e->customer_id ?: $e->customer_name);
+
+        $balances = $ledgerByCustomer->map(function ($group) {
+            return [
+                'name' => $group->first()->customer_name,
+                'amount' => round($group->where('type', 'utang')->sum('amount') - $group->where('type', 'payment')->sum('amount'), 2),
+            ];
+        })->filter(fn ($row) => $row['amount'] > 0.009)->sortByDesc('amount')->values();
+
+        $today = now()->toDateString();
+        $dueSoonUntil = now()->addDays(3)->toDateString();
+
+        $overdue = $ledgerByCustomer->map(function ($group) use ($today) {
+            $due = $group->where('type', 'utang')->filter(fn ($e) => $e->due_date !== null)
+                ->map(fn ($e) => $e->due_date->format('Y-m-d'))->min();
+            $balance = round($group->where('type', 'utang')->sum('amount') - $group->where('type', 'payment')->sum('amount'), 2);
+
+            return ['name' => $group->first()->customer_name, 'amount' => $balance, 'due' => $due];
+        })->filter(fn ($row) => $row['amount'] > 0.009 && $row['due'] !== null && $row['due'] < $today)
+            ->sortBy('due')->values();
+
+        $dueSoon = $ledgerByCustomer->map(function ($group) use ($today, $dueSoonUntil) {
+            $due = $group->where('type', 'utang')->filter(fn ($e) => $e->due_date !== null)
+                ->map(fn ($e) => $e->due_date->format('Y-m-d'))->min();
+            $balance = round($group->where('type', 'utang')->sum('amount') - $group->where('type', 'payment')->sum('amount'), 2);
+
+            return ['name' => $group->first()->customer_name, 'amount' => $balance, 'due' => $due];
+        })->filter(fn ($row) => $row['amount'] > 0.009 && $row['due'] !== null && $row['due'] >= $today && $row['due'] <= $dueSoonUntil)
+            ->sortBy('due')->values();
+
+        $paidThisMonth = $ledger->where('type', 'payment')->filter(fn ($e) => $e->date->isCurrentMonth())->sum('amount');
 
         $deadCutoff = now()->subDays(30);
-        $products = $business->products()->get();
+        $lowStock = $products->filter(fn ($p) => $p->quantity <= $p->low_stock_threshold && $p->quantity > 0)->values();
+        $outOfStock = $products->filter(fn ($p) => $p->quantity <= 0)->values();
+        $deadStock = $products->filter(function ($p) use ($deadCutoff) {
+            if ($p->quantity <= 0) {
+                return false;
+            }
+            $anchor = $p->last_sold_at ?? $p->created_at;
+
+            return $anchor !== null && $anchor->lt($deadCutoff);
+        })->values();
+
+        $topProducts = SalesAnalyticsService::topProducts($monthSales, 5);
+        $soldQty = [];
+        foreach ($monthSales as $sale) {
+            foreach ($sale->items ?? [] as $line) {
+                $key = $line['product_id'] ?? $line['name'];
+                $soldQty[$key] = ($soldQty[$key] ?? 0) + (float) $line['quantity'];
+            }
+        }
+        $slowMovers = $products->filter(fn ($p) => $p->quantity > 0)
+            ->map(fn ($p) => [
+                'name' => $p->name,
+                'stock' => (float) $p->quantity,
+                'unit' => $p->unit,
+                'sold' => (float) ($soldQty[$p->id] ?? 0),
+            ])->sortBy('sold')->take(5)->values();
+
+        $monthByDay = $monthSales->groupBy(fn ($s) => Period::dayKey($s->date_time))
+            ->map(fn ($g) => ['date' => Period::dayKey($g->first()->date_time), 'sales' => round($g->sum('total'), 2)])
+            ->sortByDesc('sales')->values();
+        $bestDay = $monthByDay->first();
+        $worstDay = $monthByDay->sortBy('sales')->first();
+
+        $series = collect(range(0, 13))->map(function ($i) use ($allSales) {
+            $day = Period::today()->subDays(13 - $i);
+            $key = Period::dayKey($day);
+            $daySales = $allSales->filter(fn ($s) => Period::dayKey($s->date_time) === $key);
+
+            return ['date' => $key, 'label' => $day->format('M d'), 'sales' => round($daySales->sum('total'), 2)];
+        })->values()->all();
+
+        $branches = $business->branches()->get()->map(function ($b) use ($business) {
+            $sales = $business->sales()->active()->whereBranchId($b->id)
+                ->where('date_time', '>=', Period::month())->get();
+            $expenses = $business->expenses()->whereBranchId($b->id)
+                ->where('date', '>=', Period::month()->toDateString())->get();
+            $ledger = $business->utangEntries()->whereBranchId($b->id)->get();
+
+            return [
+                'name' => $b->name,
+                'sales' => round($sales->sum('total'), 2),
+                'profit' => round($sales->sum('total') - $sales->sum('total_cost') - $expenses->sum('amount'), 2),
+                'txns' => $sales->count(),
+                'utang' => round($ledger->where('type', 'utang')->sum('amount') - $ledger->where('type', 'payment')->sum('amount'), 2),
+            ];
+        })->values()->all();
+
+        $profit = fn ($s, $e) => round($s->sum('total') - $s->sum('total_cost') - $e->sum('amount'), 2);
 
         return [
             'business' => [
@@ -37,57 +142,76 @@ class AssistantService
                 'type' => $business->type,
                 'location' => $business->location ?: '',
             ],
+            'branch' => $branchName,
             'today' => [
                 'sales' => round($todaySales->sum('total'), 2),
                 'txns' => $todaySales->count(),
-                'profit' => round(
-                    $todaySales->sum('total') - $todaySales->sum('total_cost')
-                    - $business->expenses()->where('date', '>=', Period::today()->toDateString())->sum('amount'), 2
-                ),
+                'expenses' => round($todayExpenses->sum('amount'), 2),
+                'profit' => $profit($todaySales, $todayExpenses),
+            ],
+            'yesterday' => [
+                'sales' => round($yesterdaySales->sum('total'), 2),
+                'txns' => $yesterdaySales->count(),
+                'profit' => round($yesterdaySales->sum('total') - $yesterdaySales->sum('total_cost'), 2),
             ],
             'week' => [
                 'sales' => round($weekSales->sum('total'), 2),
-                'profit' => round(
-                    $weekSales->sum('total') - $weekSales->sum('total_cost')
-                    - $business->expenses()->where('date', '>=', Period::week()->toDateString())->sum('amount'), 2
-                ),
+                'txns' => $weekSales->count(),
+                'expenses' => round($weekExpenses->sum('amount'), 2),
+                'profit' => $profit($weekSales, $weekExpenses),
             ],
             'month' => [
                 'sales' => round($monthSales->sum('total'), 2),
+                'txns' => $monthSales->count(),
                 'expenses' => round($monthExpenses->sum('amount'), 2),
-                'profit' => round(
-                    $monthSales->sum('total') - $monthSales->sum('total_cost') - $monthExpenses->sum('amount'), 2
-                ),
+                'profit' => $profit($monthSales, $monthExpenses),
             ],
-            'topProducts' => collect($analytics->topProducts($monthSales, 5))->values()->all(),
-            'lowStock' => $products->filter(fn ($p) => $p->quantity <= $p->low_stock_threshold)
-                ->values()->map(fn ($p) => ['name' => $p->name, 'qty' => $p->quantity, 'unit' => $p->unit])->all(),
+            'allTime' => [
+                'sales' => round($allSales->sum('total'), 2),
+                'txns' => $allSales->count(),
+                'profit' => round($allSales->sum('total') - $allSales->sum('total_cost'), 2),
+            ],
+            'averageSale' => $monthSales->count() ? round($monthSales->sum('total') / $monthSales->count(), 2) : 0,
+            'bestDay' => $bestDay,
+            'worstDay' => $worstDay,
+            'salesByDay' => $series,
+            'topProducts' => collect($topProducts)->values()->all(),
+            'slowMovers' => $slowMovers->all(),
+            'lowStock' => $lowStock->map(fn ($p) => ['name' => $p->name, 'qty' => (float) $p->quantity, 'unit' => $p->unit, 'alert_at' => $p->low_stock_threshold])->all(),
+            'outOfStock' => $outOfStock->map(fn ($p) => ['name' => $p->name, 'unit' => $p->unit])->all(),
+            'deadStock' => $deadStock->map(fn ($p) => ['name' => $p->name, 'qty' => (float) $p->quantity, 'unit' => $p->unit])->all(),
+            'stockValue' => round($products->sum(fn ($p) => $p->quantity * $p->cost_price), 2),
             'utang' => [
-                'totalOutstanding' => round(
-                    $entries->where('type', 'utang')->sum('amount') - $entries->where('type', 'payment')->sum('amount'), 2
-                ),
-                'topOwers' => $owers->take(5)->map(fn ($amount, $name) => ['name' => $name, 'amount' => $amount])->values()->all(),
+                'totalOutstanding' => round($balances->sum('amount'), 2),
+                'peopleCount' => $balances->count(),
+                'topOwers' => $balances->take(5)->all(),
+                'allOwers' => $balances->all(),
+                'lowestOwer' => $balances->last(),
+                'overdue' => $overdue->all(),
+                'dueSoon' => $dueSoon->all(),
+                'paidThisMonth' => round($paidThisMonth, 2),
             ],
-            'branches' => $business->branches()->get()->map(function ($b) use ($monthSales) {
-                return ['name' => $b->name, 'sales' => round($monthSales->where('branch_id', $b->id)->sum('total'), 2)];
-            })->values()->all(),
-            'paymentTypes' => collect($analytics->byPayment($monthSales))
-                ->union(['cash' => 0, 'gcash' => 0, 'maya' => 0, 'utang' => 0])->all(),
-            'deadStock' => $products->filter(function ($p) use ($deadCutoff) {
-                if ($p->quantity <= 0) {
-                    return false;
-                }
-                $anchor = $p->last_sold_at ?? $p->created_at;
-
-                return $anchor !== null && $anchor->lt($deadCutoff);
-            })->values()->map(fn ($p) => ['name' => $p->name, 'qty' => $p->quantity, 'unit' => $p->unit])->all(),
+            'expenses' => [
+                'monthTotal' => round($monthExpenses->sum('amount'), 2),
+                'todayTotal' => round($todayExpenses->sum('amount'), 2),
+                'byCategory' => collect(SalesAnalyticsService::expensesByCategory($monthExpenses))
+                    ->map(fn ($amount, $name) => ['name' => $name, 'amount' => $amount])
+                    ->sortByDesc('amount')->values()->all(),
+            ],
+            'branches' => $branches,
         ];
     }
 
-    public function answer(Business $business, string $question): string
+    public function answer(Business $business, string $question, ?int $branchId = null): string
     {
-        $context = $this->buildContext($business);
+        $context = $this->buildContext($business, $branchId);
         $language = $business->language === 'filipino' ? 'filipino' : 'english';
+
+        // Deterministic first: exact numbers, no hallucination.
+        $direct = $this->answerFromData($context, $question, $language);
+        if ($direct !== null) {
+            return $direct;
+        }
 
         if (config('services.gemini.key')) {
             $gemini = $this->askGemini($context, $question, $language);
@@ -103,19 +227,363 @@ class AssistantService
             }
         }
 
-        return $this->fallbackAnswer($context, $question, $language);
+        return $this->generalAnswer($context, $language);
+    }
+
+    /** Intent engine: answers only questions the snapshot can prove. */
+    private function answerFromData(array $c, string $question, string $language): ?string
+    {
+        $q = mb_strtolower($question);
+        $fil = $language === 'filipino';
+        $has = fn (array $words) => (bool) array_filter($words, fn ($w) => str_contains($q, $w));
+        $say = fn (string $en, string $ph) => $fil ? $ph : $en;
+        $scopeEn = $c['branch'] ? ' in '.$c['branch'] : '';
+        $scopePh = $c['branch'] ? ' sa '.$c['branch'] : '';
+
+        $period = function () use ($c, $has): array {
+            if ($has(['yesterday', 'kahapon'])) {
+                return [$c['yesterday'], 'yesterday', 'kahapon'];
+            }
+            if ($has(['this week', 'ngayong linggo', 'week', 'linggo'])) {
+                return [$c['week'], 'this week', 'ngayong linggo'];
+            }
+            if ($has(['all time', 'ever', 'lahat ng panahon', 'kailanman'])) {
+                return [$c['allTime'], 'all time', 'mula noon'];
+            }
+            if ($has(['today', 'ngayon', 'ngayong araw'])) {
+                return [$c['today'], 'today', 'ngayon'];
+            }
+
+            return [$c['month'], 'this month', 'ngayong buwan'];
+        };
+
+        /* ---------------- Utang / debts ---------------- */
+        if ($has(['utang', 'utangan', 'nakautang', 'umutang', 'owe', 'owes', 'owed', 'debt', 'debts', 'singil'])) {
+            $u = $c['utang'];
+            if ($u['totalOutstanding'] <= 0) {
+                return $say(
+                    'No one owes you anything right now. The utang book is clean.',
+                    'Wala kang nasingil ngayon — malinis ang utang book mo.'
+                );
+            }
+
+            $wantsBiggest = $has(['biggest', 'most', 'highest', 'largest', 'pinakamalaki', 'pinakamalaking', 'malaki']);
+            $wantsLowest = $has(['lowest', 'least', 'smallest', 'pinakamaliit', 'pinakamababa', 'maliit', 'kaunti']);
+            $wantsOverdue = $has(['overdue', 'late', 'past due', 'lampas', 'huli', 'nakalipas']);
+            $wantsDue = $has(['due soon', 'due', 'deadline', 'kailan', 'malapit']);
+            $wantsPaid = $has(['paid', 'collected', 'bayad', 'nabayaran', 'kolekta']);
+            $wantsCount = $has(['how many', 'ilan', 'count', 'people']);
+
+            $formatOwer = fn (array $row) => $row['name'].' ('.$this->peso($row['amount']).')';
+
+            // "How much does Maria owe?" — a named customer beats every other read.
+            $named = collect($u['allOwers'])->first(
+                fn ($row) => mb_strlen($row['name']) > 1 && str_contains($q, mb_strtolower($row['name']))
+            );
+            if ($named) {
+                return $say(
+                    $named['name'].' owes '.$this->peso($named['amount']).' ('.$u['peopleCount'].' customers owe '.$this->peso($u['totalOutstanding']).' in total).',
+                    'May utang si '.$named['name'].' na '.$this->peso($named['amount']).' (kabuuang utang ng lahat: '.$this->peso($u['totalOutstanding']).').'
+                );
+            }
+
+            if ($wantsBiggest && $wantsLowest) {
+                $biggest = $u['topOwers'][0];
+                $lowest = $u['lowestOwer'];
+
+                return $say(
+                    'Biggest utang: '.$formatOwer($biggest).'. Lowest utang still open: '.$formatOwer($lowest)
+                        .'. Total outstanding: '.$this->peso($u['totalOutstanding']).' from '.$u['peopleCount'].' customers.',
+                    'Pinakamalaking utang: '.$formatOwer($biggest).'. Pinakamaliit na bukas pa rin: '.$formatOwer($lowest)
+                        .'. Kabuuang outstanding: '.$this->peso($u['totalOutstanding']).' mula sa '.$u['peopleCount'].' customers.'
+                );
+            }
+
+            if ($wantsLowest && ! $wantsBiggest) {
+                return $say(
+                    'The lowest open utang is '.$formatOwer($u['lowestOwer'])
+                        .'. Total outstanding: '.$this->peso($u['totalOutstanding']).'.',
+                    'Ang pinakamaliit na bukas na utang ay '.$formatOwer($u['lowestOwer'])
+                        .'. Kabuuang outstanding: '.$this->peso($u['totalOutstanding']).'.'
+                );
+            }
+
+            if ($wantsBiggest) {
+                return $say(
+                    'The biggest utang is '.$formatOwer($u['topOwers'][0])
+                        .'. Total outstanding: '.$this->peso($u['totalOutstanding']).' from '.$u['peopleCount'].' customers.',
+                    'Ang pinakamalaking utang ay '.$formatOwer($u['topOwers'][0])
+                        .'. Kabuuang outstanding: '.$this->peso($u['totalOutstanding']).' mula sa '.$u['peopleCount'].' customers.'
+                );
+            }
+
+            if ($wantsOverdue) {
+                if (! $u['overdue']) {
+                    return $say(
+                        'Nothing is overdue right now. Total outstanding is '.$this->peso($u['totalOutstanding']).'.',
+                        'Walang overdue ngayon. Kabuuang outstanding: '.$this->peso($u['totalOutstanding']).'.'
+                    );
+                }
+                $rows = collect($u['overdue'])->take(5)
+                    ->map(fn ($row) => $row['name'].' — '.$this->peso($row['amount']).' (due '.$row['due'].')')
+                    ->implode('; ');
+
+                return $say(
+                    'Overdue utang: '.$rows.'. Total overdue: '.$this->peso(collect($u['overdue'])->sum('amount')).'.',
+                    'Mga overdue: '.$rows.'. Kabuuang overdue: '.$this->peso(collect($u['overdue'])->sum('amount')).'.'
+                );
+            }
+
+            if ($wantsDue) {
+                $overdue = collect($u['overdue'])->take(3)
+                    ->map(fn ($row) => $row['name'].' ('.$this->peso($row['amount']).', due '.$row['due'].')');
+                $soon = collect($u['dueSoon'])->take(3)
+                    ->map(fn ($row) => $row['name'].' ('.$this->peso($row['amount']).', due '.$row['due'].')');
+                $parts = [];
+                if ($overdue->count()) {
+                    $parts[] = ($fil ? 'Overdue: ' : 'Overdue: ').$overdue->implode('; ');
+                }
+                if ($soon->count()) {
+                    $parts[] = ($fil ? 'Malapit nang due: ' : 'Due within 3 days: ').$soon->implode('; ');
+                }
+                if (! $parts) {
+                    return $say(
+                        'No utang is overdue or due within three days. Total outstanding: '.$this->peso($u['totalOutstanding']).'.',
+                        'Walang overdue o malapit nang due sa loob ng tatlong araw. Kabuuang outstanding: '.$this->peso($u['totalOutstanding']).'.'
+                    );
+                }
+
+                return implode(' ', $parts);
+            }
+
+            if ($wantsPaid) {
+                return $say(
+                    'You collected '.$this->peso($u['paidThisMonth']).' this month. '.$u['peopleCount']
+                        .' customers still owe a total of '.$this->peso($u['totalOutstanding']).'.',
+                    'Nakolekta ka ng '.$this->peso($u['paidThisMonth']).' ngayong buwan. May '.$u['peopleCount']
+                        .' customers pang may utang, kabuuan '.$this->peso($u['totalOutstanding']).'.'
+                );
+            }
+
+            if ($wantsCount) {
+                return $say(
+                    $u['peopleCount'].' customers owe money, totaling '.$this->peso($u['totalOutstanding']).'.',
+                    $u['peopleCount'].' customers ang may utang, kabuuan '.$this->peso($u['totalOutstanding']).'.'
+                );
+            }
+
+            $top = collect($u['topOwers'])->take(3)->map($formatOwer)->implode(', ');
+
+            return $say(
+                'Total outstanding: '.$this->peso($u['totalOutstanding']).' from '.$u['peopleCount'].' customers'
+                    .($top ? '. Biggest: '.$top : '').'.',
+                'Kabuuang outstanding: '.$this->peso($u['totalOutstanding']).' mula sa '.$u['peopleCount'].' customers'
+                    .($top ? '. Pinakamalaki: '.$top : '').'.'
+            );
+        }
+
+        /* ---------------- Dead / slow stock ---------------- */
+        if ($has(['dead stock', 'not selling', 'not sell', 'slow', 'hindi nabebenta', 'walang benta', 'bumabagal', 'worst seller', 'worst-selling', 'least sold', 'pinakamabenta'])) {
+            if ($has(['best', 'pinakamabenta'])) {
+                // "pinakamabenta" means best seller; handled below.
+            } else {
+                if (! $c['deadStock']) {
+                    $slow = collect($c['slowMovers'])->take(3)
+                        ->map(fn ($p) => $p['name'].' ('.$p['sold'].' sold, '.$p['stock'].' '.$p['unit'].' left)')
+                        ->implode(', ');
+
+                    return $say(
+                        'No stock has been idle for 30 days. Slowest movers this month: '.($slow ?: 'none yet').'.',
+                        'Walang stock na 30 araw nang walang benta. Pinakamabagal ngayong buwan: '.($slow ?: 'wala pa').'.'
+                    );
+                }
+                $list = collect($c['deadStock'])->map(fn ($p) => $p['name'].' ('.$p['qty'].' '.$p['unit'].')')->implode(', ');
+
+                return $say(
+                    'No sales in 30 days: '.$list.'.',
+                    'Walang benta sa loob ng 30 araw: '.$list.'.'
+                );
+            }
+        }
+
+        /* ---------------- Best seller ---------------- */
+        if ($has(['best seller', 'bestseller', 'best-selling', 'best selling', 'top seller', 'pinakamabenta', 'mabenta', 'fast moving'])) {
+            if (! $c['topProducts']) {
+                return $say(
+                    'No sales yet this month, so there is no best seller yet.',
+                    'Wala pang benta ngayong buwan, kaya wala pang best seller.'
+                );
+            }
+            $rows = collect($c['topProducts'])->map(
+                fn ($p) => $p['name'].' — '.$p['qty'].($fil ? ' nabenta' : ' sold').' ('.$this->peso($p['rev']).')'
+            )->implode(', ');
+
+            return $say(
+                'Best sellers this month: '.$rows.'.',
+                'Pinakamabenta ngayong buwan: '.$rows.'.'
+            );
+        }
+
+        /* ---------------- Branch comparison ---------------- */
+        if ($has(['branch', 'branches', 'sangay'])) {
+            $branches = collect($c['branches'])->sortByDesc('sales')->values();
+            if (! $branches->count()) {
+                return $say('There is no branch data yet.', 'Wala pang branch data.');
+            }
+            $rows = $branches->map(
+                fn ($b) => $b['name'].': '.$this->peso($b['sales']).' sales, '.$this->peso($b['profit']).' profit'
+            )->implode('; ');
+            $best = $branches->first();
+
+            return $say(
+                'This month by branch — '.$rows.'. Highest sales: '.$best['name'].'.',
+                'Ngayong buwan kada branch — '.$rows.'. Pinakamataas ang benta sa '.$best['name'].'.'
+            );
+        }
+
+        /* ---------------- Profit ---------------- */
+        if ($has(['profit', 'kita', 'tubo', 'kinita', 'earn', 'earned', 'income'])) {
+            [$window, $en, $ph] = $period();
+
+            return $say(
+                'Your profit '.$en.$scopeEn.' is '.$this->peso($window['profit']).' on '
+                    .$this->peso($window['sales']).' in sales'.(array_key_exists('expenses', $window) ? ' after '.$this->peso($window['expenses']).' in expenses' : '').'.',
+                'Ang kita mo '.$ph.$scopePh.' ay '.$this->peso($window['profit']).' mula sa '
+                    .$this->peso($window['sales']).' na benta'.(array_key_exists('expenses', $window) ? ' matapos ang '.$this->peso($window['expenses']).' gastos' : '').'.'
+            );
+        }
+
+        /* ---------------- Expenses ---------------- */
+        if ($has(['expense', 'expenses', 'gastos', 'gasto', 'spent', 'spending'])) {
+            if (! $c['expenses']['byCategory']) {
+                return $say(
+                    'No expenses recorded this month.',
+                    'Walang gastos na naitala ngayong buwan.'
+                );
+            }
+            $rows = collect($c['expenses']['byCategory'])->take(5)
+                ->map(fn ($row) => $row['name'].' '.$this->peso($row['amount']))->implode(', ');
+            $top = $c['expenses']['byCategory'][0];
+
+            return $say(
+                'Expenses this month total '.$this->peso($c['expenses']['monthTotal']).'. Biggest category: '
+                    .$top['name'].' at '.$this->peso($top['amount']).'. Breakdown: '.$rows.'.',
+                'Gastos ngayong buwan: '.$this->peso($c['expenses']['monthTotal']).'. Pinakamalaki: '
+                    .$top['name'].' na '.$this->peso($top['amount']).'. Breakdown: '.$rows.'.'
+            );
+        }
+
+        /* ---------------- Stock ---------------- */
+        if ($has(['stock', 'inventory', 'imbentaryo', 'restock', 'kulang', 'maubos', 'ubos', 'out of stock', 'running low'])) {
+            if ($has(['out of stock', 'ubos na', 'wala nang', 'zero'])) {
+                if (! $c['outOfStock']) {
+                    return $say(
+                        'Nothing is out of stock right now.',
+                        'Walang out of stock sa ngayon.'
+                    );
+                }
+                $list = collect($c['outOfStock'])->map(fn ($p) => $p['name'])->implode(', ');
+
+                return $say('Out of stock: '.$list.'.', 'Wala nang stock: '.$list.'.');
+            }
+
+            if ($has(['value', 'worth', 'halaga', 'puhunan'])) {
+                return $say(
+                    'Stock on hand is worth '.$this->peso($c['stockValue']).' at cost.',
+                    'Ang stock mo ngayon ay nagkakahalaga ng '.$this->peso($c['stockValue']).' sa puhunan.'
+                );
+            }
+
+            if (! $c['lowStock'] && ! $c['outOfStock']) {
+                return $say(
+                    'All stock levels are fine — nothing needs a restock today.',
+                    'Okay lahat ng stock — walang kailangang i-restock ngayon.'
+                );
+            }
+
+            $low = collect($c['lowStock'])->take(6)
+                ->map(fn ($p) => $p['name'].': '.$p['qty'].' '.$p['unit'].' left (alert at '.$p['alert_at'].')')
+                ->implode('; ');
+            $out = collect($c['outOfStock'])->map(fn ($p) => $p['name'])->implode(', ');
+
+            return $say(
+                ($out ? 'Out of stock: '.$out.'. ' : '').($low ? 'Running low: '.$low.'.' : ''),
+                ($out ? 'Wala nang stock: '.$out.'. ' : '').($low ? 'Mababa na ang stock: '.$low.'.' : '')
+            );
+        }
+
+        /* ---------------- Sales ---------------- */
+        if ($has(['sales', 'sell', 'sold', 'benta', 'nabenta', 'revenue', 'turnover'])) {
+            if ($has(['best day', 'highest day', 'pinakamalakas na araw'])) {
+                if (! $c['bestDay']) {
+                    return $say('No sales yet this month.', 'Wala pang benta ngayong buwan.');
+                }
+
+                return $say(
+                    'Your best day this month was '.$c['bestDay']['date'].' with '.$this->peso($c['bestDay']['sales']).' in sales.',
+                    'Ang pinakamalakas na araw mo ngayong buwan ay '.$c['bestDay']['date'].' na may '.$this->peso($c['bestDay']['sales']).' benta.'
+                );
+            }
+
+            if ($has(['average', 'avg', 'karaniwan'])) {
+                return $say(
+                    'The average sale this month is '.$this->peso($c['averageSale']).'.',
+                    'Ang karaniwang benta ngayong buwan ay '.$this->peso($c['averageSale']).'.'
+                );
+            }
+
+            [$window, $en, $ph] = $period();
+
+            return $say(
+                'Sales '.$en.$scopeEn.': '.$this->peso($window['sales']).' across '.$window['txns'].' transactions'
+                    .(array_key_exists('profit', $window) ? '. Profit: '.$this->peso($window['profit']).'.' : '.'),
+                'Benta '.$ph.$scopePh.': '.$this->peso($window['sales']).' sa '.$window['txns'].' transaksyon'
+                    .(array_key_exists('profit', $window) ? '. Kita: '.$this->peso($window['profit']).'.' : '.')
+            );
+        }
+
+        return null;
+    }
+
+    private function generalAnswer(array $c, string $language): string
+    {
+        $fil = $language === 'filipino';
+        $scope = $c['branch'] ? ($fil ? ' sa '.$c['branch'] : ' in '.$c['branch']) : '';
+
+        return $fil
+            ? sprintf(
+                'Ito ang sitwasyon ngayon%s: benta ngayong buwan %s, gastos %s, utang outstanding %s. Ngayong linggo: %s benta, %s kita. Subukan ang mga tanong tungkol sa utang, stock, best seller, gastos, o benta.',
+                $scope,
+                $this->peso($c['month']['sales']),
+                $this->peso($c['month']['expenses']),
+                $this->peso($c['utang']['totalOutstanding']),
+                $this->peso($c['week']['sales']),
+                $this->peso($c['week']['profit']),
+            )
+            : sprintf(
+                'Here is where things stand%s: this month %s in sales, %s in expenses, %s utang outstanding. This week: %s in sales, %s profit. Try asking about utang, stock, best sellers, expenses, or sales.',
+                $scope,
+                $this->peso($c['month']['sales']),
+                $this->peso($c['month']['expenses']),
+                $this->peso($c['utang']['totalOutstanding']),
+                $this->peso($c['week']['sales']),
+                $this->peso($c['week']['profit']),
+            );
+    }
+
+    private function peso($n): string
+    {
+        $value = round((float) $n, 2);
+
+        return ($value < 0 ? '-₱' : '₱').number_format(abs($value), 2);
     }
 
     private function askGemini(array $context, string $question, string $language): ?string
     {
-        $apiKey = config('services.gemini.key');
-        if (! $apiKey) {
+        if (! app('config')->get('services'.'.gemini.key')) {
             return null;
         }
 
-        // Newest flash first: better reasoning than 1.5 while staying on the
-        // free tier. Each entry is tried in order if the previous one is
-        // unavailable or rate-limited.
         $models = array_unique(array_filter([
             config('services.gemini.model'),
             'gemini-2.5-flash',
@@ -129,7 +597,7 @@ class AssistantService
 
                 $response = Http::withHeaders([
                     'Content-Type' => 'application/json',
-                    'x-goog-api-key' => $apiKey,
+                    'x-goog-api-key' => app('config')->get('services'.'.gemini.key'),
                 ])
                     ->timeout(30)
                     ->post($url, [
@@ -190,159 +658,13 @@ class AssistantService
 
     private function systemPrompt(string $language): string
     {
-        $base = 'You are CashIko, a friendly business assistant for a Filipino small business owner. '
-            .'Answer only from the business data provided; never invent numbers. Keep answers under 120 words, '
-            .'use short sentences and peso amounts with the ₱ sign. If the data does not contain the answer, say so. '
-            .'When useful, end with one short practical tip.';
+        $base = 'You are CashIko, a precise business assistant for a Filipino small business owner. '
+            .'Answer only from the business data provided; never invent numbers. Keep answers under 100 words, '
+            .'use short sentences and peso amounts with the ₱ sign. State the branch scope when one is given. '
+            .'If the data does not contain the answer, say so plainly. Do not add generic tips.';
 
         return $base.($language === 'filipino'
             ? ' Reply in Filipino/Taglish, the way a friendly tindera would talk.'
             : ' Reply in English, even when the question is written in Filipino or Taglish.');
-    }
-
-    private function degradePeso($n): string
-    {
-        return '₱'.number_format(round($n, 2), 2);
-    }
-
-    private function fallbackAnswer(array $c, string $q, string $language): string
-    {
-        $q = mb_strtolower($q);
-        $fil = $language === 'filipino';
-        $tip = $this->tip($c, $fil);
-
-        if (str_contains($q, 'profit') || str_contains($q, 'kumita') || str_contains($q, 'kita') || str_contains($q, 'earn')) {
-            return $fil
-                ? sprintf(
-                    'Kumita ka ng %s ngayong linggo (%s benta). Ngayong buwan: %s kita, %s gastos. %s',
-                    $this->degradePeso($c['week']['profit']),
-                    $this->degradePeso($c['week']['sales']),
-                    $this->degradePeso($c['month']['profit']),
-                    $this->degradePeso($c['month']['expenses']),
-                    $tip
-                )
-                : sprintf(
-                    'You made %s profit this week on %s in sales. This month: %s profit after %s in expenses. %s',
-                    $this->degradePeso($c['week']['profit']),
-                    $this->degradePeso($c['week']['sales']),
-                    $this->degradePeso($c['month']['profit']),
-                    $this->degradePeso($c['month']['expenses']),
-                    $tip
-                );
-        }
-
-        if (str_contains($q, 'utang') || str_contains($q, 'owe') || str_contains($q, 'debt')) {
-            if (! $c['utang']['topOwers']) {
-                return $fil
-                    ? 'Wala nang utang — malinis ang libro mo ngayon! '.$tip
-                    : 'No utang left — your book is clean today! '.$tip;
-            }
-            $names = collect($c['utang']['topOwers'])
-                ->map(fn ($o) => $o['name'].' ('.$this->degradePeso($o['amount']).')')
-                ->implode(', ');
-
-            return $fil
-                ? sprintf('Ang pinakamalaking utang sa ngayon: %s. Kabuuang outstanding: %s. %s', $names, $this->degradePeso($c['utang']['totalOutstanding']), $tip)
-                : sprintf('Biggest utang right now: %s. Total outstanding: %s. %s', $names, $this->degradePeso($c['utang']['totalOutstanding']), $tip);
-        }
-
-        if (str_contains($q, 'stock') || str_contains($q, 'maubos') || str_contains($q, 'kulang') || str_contains($q, 'run out') || str_contains($q, 'restock')) {
-            if (! $c['lowStock']) {
-                return $fil
-                    ? 'Okay lahat ng stock — walang kailangang i-restock ngayon. '.$tip
-                    : 'All stock levels are fine — nothing needs a restock today. '.$tip;
-            }
-            $list = collect($c['lowStock'])
-                ->map(fn ($p) => $fil
-                    ? sprintf('%s: %s %s na lang', $p['name'], $p['qty'], $p['unit'])
-                    : sprintf('%s: only %s %s left', $p['name'], $p['qty'], $p['unit']))
-                ->implode(' · ');
-
-            return ($fil ? 'Mga malapit nang maubos: ' : 'Running low: ').$list.' '.$tip;
-        }
-
-        if (str_contains($q, 'best') || str_contains($q, 'mabiling') || str_contains($q, 'top seller')) {
-            if (! $c['topProducts']) {
-                return $fil
-                    ? 'Wala pang benta ngayong buwan — pero malapit na ang best seller chart mo. '.$tip
-                    : 'No sales yet this month, so there is no best seller yet. '.$tip;
-            }
-            $rows = collect($c['topProducts'])
-                ->map(fn ($p) => sprintf('%s — %s (%s)', $p['name'], $p['qty'].($fil ? ' nabenta' : ' sold'), $this->degradePeso($p['rev'])))
-                ->implode(', ');
-
-            return ($fil ? 'Best seller ngayong buwan: ' : 'Best sellers this month: ').$rows.' '.$tip;
-        }
-
-        if (str_contains($q, 'kahapon') || str_contains($q, 'yesterday')) {
-            return $fil
-                ? sprintf('Benta ngayon: %s (%s transaksyon). Para sa eksaktong breakdown kahapon, tingnan ang Daily Summary. %s', $this->degradePeso($c['today']['sales']), $c['today']['txns'], $tip)
-                : sprintf('Sales today: %s across %s transactions. For the exact breakdown yesterday, open Daily Summary. %s', $this->degradePeso($c['today']['sales']), $c['today']['txns'], $tip);
-        }
-
-        if (str_contains($q, 'branch')) {
-            $rows = collect($c['branches'])->sortByDesc('sales')
-                ->map(fn ($b) => sprintf('%s: %s', $b['name'], $this->degradePeso($b['sales'])))
-                ->implode(', ');
-
-            return ($fil ? 'Sales kada branch ngayong buwan: ' : 'Sales by branch this month: ').$rows.' '.$tip;
-        }
-
-        if (str_contains($q, 'dead') || str_contains($q, 'nabebenta') || str_contains($q, 'slow') || str_contains($q, 'not selling')) {
-            if (! $c['deadStock']) {
-                return $fil
-                    ? 'Good news: walang dead stock ngayon — lahat kumikilos! '.$tip
-                    : 'Good news: no dead stock right now — everything is moving. '.$tip;
-            }
-            $list = collect($c['deadStock'])
-                ->map(fn ($p) => sprintf('%s (%s %s)', $p['name'], $p['qty'], $p['unit']))
-                ->implode(', ');
-
-            return ($fil ? 'Walang benta sa loob ng 30 araw: ' : 'No sales in 30 days: ').$list.' '.$tip;
-        }
-
-        return $fil
-            ? sprintf(
-                'Ito ang sitwasyon ngayon: benta ngayong buwan %s, gastos %s, utang outstanding %s. '
-                    .'Ang benta ngayong linggo ay %s (%s kita). Tungkol sa tanong na "%s", wala akong nakitang datos dito — '
-                    .'subukan ang mga tanong tungkol sa kita, utang, stock, o best seller. %s',
-                $this->degradePeso($c['month']['sales']),
-                $this->degradePeso($c['month']['expenses']),
-                $this->degradePeso($c['utang']['totalOutstanding']),
-                $this->degradePeso($c['week']['sales']),
-                $this->degradePeso($c['week']['profit']),
-                $q,
-                $tip
-            )
-            : sprintf(
-                'Here is where things stand: this month %s in sales, %s in expenses, %s utang outstanding. '
-                    .'This week you sold %s (%s profit). I found nothing in the data about "%s" — '
-                    .'try asking about profit, utang, stock, or best sellers. %s',
-                $this->degradePeso($c['month']['sales']),
-                $this->degradePeso($c['month']['expenses']),
-                $this->degradePeso($c['utang']['totalOutstanding']),
-                $this->degradePeso($c['week']['sales']),
-                $this->degradePeso($c['week']['profit']),
-                $q,
-                $tip
-            );
-    }
-
-    private function tip(array $c, bool $fil = false): string
-    {
-        if ($c['lowStock']) {
-            return $fil
-                ? 'Tip: i-restock ang mabibili habang available — bago maubos.'
-                : 'Tip: restock the fast movers while your supplier still has them.';
-        }
-        if ($c['utang']['topOwers']) {
-            return $fil
-                ? 'Tip: bisitahin ang Utang page at mag-send ng gentle reminder ngayong linggo.'
-                : 'Tip: open the Utang page and send one gentle reminder this week.';
-        }
-
-        return $fil
-            ? 'Tip: tingnan ang Sales page paminsan-minsan, lalo na ang kita bawat araw.'
-            : 'Tip: check the Sales page now and then — daily profit is the number that matters.';
     }
 }

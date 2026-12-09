@@ -31,7 +31,8 @@ class ReportsController extends Controller
             ->get();
 
         $utangEntries = $business->utangEntries()
-            ->get(); // §7.12: utang aggregation stays business-wide in v1
+            ->when($branchId, fn ($q) => $q->whereBranchId($branchId))
+            ->get();
 
         return [$business, $branchId, $range, $start, $sales, $expenses, $utangEntries];
     }
@@ -69,7 +70,9 @@ class ReportsController extends Controller
 
         // Same dead-stock rule as the Stock page: anchor on last sale, or on the
         // day the product was added when it never sold.
-        $deadStock = $business->products()->get()
+        $deadStock = $business->products()
+            ->when($branchId, fn ($q) => $q->whereBranchId($branchId))
+            ->get()
             ->filter(function ($p) {
                 if ($p->quantity <= 0) {
                     return false;

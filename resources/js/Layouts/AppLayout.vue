@@ -25,10 +25,14 @@ const branches = computed(() => page.props.branches || [])
 const business = computed(() => page.props.business)
 const isPremium = computed(() => business.value?.plan === 'premium')
 const isStaff = computed(() => page.props.auth.user?.is_staff === true)
+const myBranch = computed(() =>
+  branches.value.find((b) => String(b.id) === String(page.props.auth.user?.branch_id)) || null
+)
 
-/* One branch means there is nothing to switch between — no selector. */
+/* One branch means there is nothing to switch between — no selector. Staff are
+   pinned to their branch, so the selector only helps owners. */
 const activeBranches = computed(() => branches.value.filter((b) => b.is_active))
-const showBranchSelect = computed(() => isPremium.value && activeBranches.value.length > 1)
+const showBranchSelect = computed(() => !isStaff.value && activeBranches.value.length > 1)
 
 /* selectedBranch: in-memory only, not persisted (spec §10). */
 const branchParam = ref(new URLSearchParams(window.location.search).get('branch') || 'all')
@@ -153,6 +157,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div class="min-w-0 flex-1">
             <div class="truncate text-sm font-semibold text-forest-dark">{{ page.props.auth.user?.name }}</div>
             <div class="truncate text-[11px] text-forest-muted">{{ page.props.auth.user?.email }}</div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-1">
+              <span
+                class="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                :class="isStaff ? 'bg-sky-100 text-sky-700' : 'bg-forest/10 text-forest'"
+              >{{ isStaff ? t('Staff') : t('Owner/Admin') }}</span>
+              <span v-if="isStaff && myBranch" class="truncate rounded-full bg-cream px-2 py-0.5 text-[10px] font-bold text-forest-muted">
+                {{ myBranch.name }}
+              </span>
+            </div>
           </div>
           <button type="button" class="tap-target grid place-items-center rounded-lg text-forest-muted hover:text-red-600" :title="t('Log out')" :aria-label="t('Log out')" @click="logout">
             <LogOut class="h-4 w-4" />
@@ -184,6 +197,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </header>
 
     <main class="mx-auto max-w-[1100px] px-4 pt-4 lg:pl-64 lg:pr-8 lg:pt-8">
+      <!-- Desktop branch switch: same scope control as the phone header. -->
+      <div class="mb-4 hidden items-center justify-between gap-3 rounded-2xl border border-warm bg-white px-4 py-2.5 shadow-card lg:flex print-hide">
+        <div class="min-w-0">
+          <div class="truncate text-sm font-bold text-forest-dark">{{ business?.name }}</div>
+          <div class="text-[11px] font-medium text-forest-muted">
+            {{ isStaff ? t('Staff account') : t('Owner/Admin account') }}
+            <template v-if="isStaff && myBranch"> · {{ myBranch.name }}</template>
+          </div>
+        </div>
+        <select
+          v-if="showBranchSelect"
+          class="input !h-10 w-auto max-w-[14rem] shrink-0 py-0 text-sm"
+          :value="selectedBranch"
+          :aria-label="t('All Branches')"
+          @change="onBranchChange"
+        >
+          <option value="all">{{ t('All Branches') }}</option>
+          <option v-for="b in activeBranches" :key="b.id" :value="b.id">{{ b.name }}</option>
+        </select>
+      </div>
       <slot />
     </main>
 

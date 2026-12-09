@@ -4,6 +4,7 @@ use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\DailyController;
 use App\Http\Controllers\DataController;
+use App\Http\Controllers\ExpenseCategoryController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OnboardingController;
@@ -68,11 +69,17 @@ Route::middleware(['auth', 'business', 'staff.section'])->group(function () {
     Route::post('/utang/payment', [UtangController::class, 'storePayment'])->name('utang.payment');
     Route::post('/utang/{entry}/void', [UtangController::class, 'voidEntry'])->name('utang.void');
     Route::post('/customers/{customer}/tag', [UtangController::class, 'setTag'])->name('customers.tag');
+    Route::post('/customers/{customer}/due', [UtangController::class, 'setDueDays'])->name('customers.due');
 
     // Gastos (§8.8)
     Route::get('/expenses', [ExpenseController::class, 'index'])->name('expenses.index');
     Route::post('/expenses', [ExpenseController::class, 'store'])->name('expenses.store');
     Route::delete('/expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+    // Owner-managed expense categories (same pattern as stock categories)
+    Route::post('/expense-categories', [ExpenseCategoryController::class, 'store'])->name('expense-categories.store');
+    Route::put('/expense-categories/{category}', [ExpenseCategoryController::class, 'update'])->name('expense-categories.update');
+    Route::delete('/expense-categories/{category}', [ExpenseCategoryController::class, 'destroy'])->name('expense-categories.destroy');
 
     // Insights
     Route::get('/reports', [ReportsController::class, 'index'])->name('reports.index');

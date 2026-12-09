@@ -26,4 +26,6 @@ export default {
   'Remove': 'Alisin',
   'Save': 'I-save',
   'Saving…': 'Sini-save…',
+  'Active branch: {name}': 'Aktibong branch: {name}',
+  'Inactive branch: {name}': 'Hindi aktibong branch: {name}',
 }

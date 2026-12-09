@@ -19,7 +19,13 @@ import Toaster from '@/Components/Toaster.vue'
 import { peso, friendlyDate, todayISO, daysFromNow } from '@/lib/format'
 import { t } from '@/lib/i18n'
 
-const props = defineProps({ customers: Array, entries: Array, totals: Object, branches: Array })
+const props = defineProps({
+  customers: Array,
+  entries: Array,
+  totals: Object,
+  branches: Array,
+  defaultDueDays: { type: Number, default: 7 },
+})
 
 const branchParam = ref(new URLSearchParams(window.location.search).get('branch') || 'all')
 const search = ref('')
@@ -64,7 +70,10 @@ const history = computed(() => {
   return { rows, balance: mine.reduce((a, e) => a + (e.type === 'utang' ? +e.amount : -e.amount), 0) }
 })
 
-const openDetail = (c) => (detail.value = c)
+const openDetail = (c) => {
+  detail.value = c
+  dueDraft.value = c.due_days ?? ''
+}
 
 const setTag = (tag) => {
   router.post(route('customers.tag', detail.value.id), { tag }, {
@@ -72,6 +81,29 @@ const setTag = (tag) => {
     preserveScroll: true,
     only: ['customers', 'entries'],
     onSuccess: () => { detail.value = { ...detail.value, tag } },
+  })
+}
+
+/* ---- Per-customer payment window (null = shop default) ---- */
+const dueDraft = ref('')
+const savingDue = ref(false)
+
+const dueDaysFor = (c) => (c?.due_days || props.defaultDueDays)
+
+const setDue = () => {
+  if (savingDue.value) return
+  savingDue.value = true
+  const value = String(dueDraft.value).trim()
+  router.post(route('customers.due', detail.value.id), { due_days: value === '' ? null : Number(value) }, {
+    preserveState: true,
+    preserveScroll: true,
+    only: ['customers', 'entries'],
+    onSuccess: () => {
+      const days = value === '' ? null : Number(value)
+      detail.value = { ...detail.value, due_days: days }
+      savingDue.value = false
+    },
+    onError: () => (savingDue.value = false),
   })
 }
 
@@ -84,10 +116,16 @@ const addErrors = ref({})
 const openAdd = () => {
   addForm.value = {
     mode: 'existing', customer_id: null, new_name: '', new_phone: '', new_tag: 'none',
-    amount: '', due_date: daysFromNow(7), branch_id: null, note: '',
+    new_due_days: '', amount: '', due_date: daysFromNow(props.defaultDueDays), branch_id: null, note: '',
   }
   addErrors.value = {}
   showAdd.value = true
+}
+
+/* Picking an existing customer applies their own payment window. */
+const onExistingCustomer = () => {
+  const c = props.customers.find((row) => String(row.id) === String(addForm.value.customer_id))
+  addForm.value.due_date = daysFromNow(dueDaysFor(c))
 }
 
 const saveUtang = () => {
@@ -104,7 +142,9 @@ const saveUtang = () => {
   savingU.value = true
   router.post(route('utang.store'), {
     customer_id: f.mode === 'existing' ? f.customer_id : null,
-    new_customer: f.mode === 'new' ? { name: f.new_name, phone: f.new_phone || null, tag: f.new_tag } : null,
+    new_customer: f.mode === 'new'
+      ? { name: f.new_name, phone: f.new_phone || null, tag: f.new_tag, due_days: f.new_due_days === '' ? null : Number(f.new_due_days) }
+      : null,
     amount: Number(f.amount),
     due_date: f.due_date || null,
     branch_id: f.branch_id || null,
@@ -168,9 +208,7 @@ const reminderBody = (c) => {
     date: c.oldest_due ? friendlyDate(c.oldest_due) : t('no due date'),
   }
 
-  return usePage().props.business.default_reminder_tone === 'firm'
-    ? t('Hi {name}, a reminder that your outstanding balance of {amount} at {business} was due {date}. Please settle it as soon as possible. Thank you!', values)
-    : t('Hi {name}, a friendly reminder that you have an outstanding balance of {amount} at {business}, due {date}. Thank you!', values)
+  return t('Hi {name}, a friendly reminder that you have an outstanding balance of {amount} at {business}, due {date}. Thank you!', values)
 }
 
 const copied = ref(false)
@@ -306,6 +344,28 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- per-customer payment window: leave blank to follow the shop default -->
+      <div class="mt-4">
+        <div class="mb-1.5 text-xs font-semibold text-forest-muted">{{ t('Payment window (days)') }}</div>
+        <div class="flex gap-2">
+          <input
+            class="input !h-10 flex-1 !py-0"
+            inputmode="numeric"
+            v-model="dueDraft"
+            :placeholder="t('Shop default ({days} days)', { days: props.defaultDueDays })"
+            @keyup.enter="setDue"
+          />
+          <button class="h-10 shrink-0 rounded-xl bg-forest px-4 text-xs font-bold text-white active:scale-95 disabled:opacity-40" :disabled="savingDue" @click="setDue">
+            {{ savingDue ? t('Saving…') : t('Save') }}
+          </button>
+        </div>
+        <p class="mt-1 text-[11px] text-forest-muted">
+          {{ detail?.due_days
+            ? t('New utang for {name} is due in {days} days.', { name: detail.name, days: detail.due_days })
+            : t('{name} follows the shop default: due in {days} days.', { name: detail?.name, days: props.defaultDueDays }) }}
+        </p>
+      </div>
+
       <h3 class="mb-2 mt-5 text-sm font-bold text-forest-dark">{{ t('History') }} <span class="text-xs font-medium text-forest-muted">({{ t('newest first') }})</span></h3>
       <div class="overflow-hidden rounded-2xl border border-warm bg-white shadow-card">
         <div v-for="e in history.rows" :key="e.id" class="flex items-start gap-2 border-b border-warm/60 px-3 py-3 last:border-0">
@@ -351,7 +411,7 @@ onMounted(() => {
       </div>
 
       <template v-if="addForm.mode === 'existing'">
-        <select class="input mb-2" v-model="addForm.customer_id" :class="addErrors.customer_id ? 'border-red-400' : ''">
+        <select class="input mb-2" v-model="addForm.customer_id" :class="addErrors.customer_id ? 'border-red-400' : ''" @change="onExistingCustomer">
           <option :value="null" disabled>{{ t('Choose a customer') }}</option>
           <option v-for="c in props.customers" :key="c.id" :value="c.id">{{ c.name }}</option>
         </select>
@@ -361,6 +421,8 @@ onMounted(() => {
         <input class="input mb-2" v-model="addForm.new_name" :placeholder="t('Customer name')" />
         <p v-if="addErrors.new_name" class="-mt-1 mb-2 text-[11px] font-semibold text-red-600">{{ addErrors.new_name }}</p>
         <input class="input mb-2" v-model="addForm.new_phone" inputmode="tel" :placeholder="t('Phone (optional)')" />
+        <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Payment window (days)') }}</label>
+        <input class="input mb-2" inputmode="numeric" v-model="addForm.new_due_days" :placeholder="t('Shop default ({days} days)', { days: props.defaultDueDays })" />
         <div class="mb-2 flex overflow-hidden rounded-xl border border-warm bg-white text-xs font-bold">
           <button
             v-for="tag in ['none', 'trusted', 'watch']"
@@ -377,7 +439,10 @@ onMounted(() => {
       <input class="input mb-2" inputmode="decimal" v-model="addForm.amount" placeholder="₱0.00" required />
       <p v-if="addErrors.amount" class="-mt-1 mb-2 text-[11px] font-semibold text-red-600">{{ addErrors.amount }}</p>
       <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Due date') }}</label>
-      <input class="input mb-2" type="date" v-model="addForm.due_date" :min="todayISO()" />
+      <input class="input mb-1" type="date" v-model="addForm.due_date" :min="todayISO()" />
+      <p class="mb-2 text-[11px] text-forest-muted">
+        {{ t('Prefilled from the customer’s payment window. You can change it for this utang.') }}
+      </p>
       <label class="mb-1 block text-xs font-semibold text-forest-muted">{{ t('Note (optional)') }}</label>
       <input class="input" v-model="addForm.note" :placeholder="t('e.g. ice + rice + 2 Coke')" />
     </Sheet>

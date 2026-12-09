@@ -115,6 +115,17 @@ const runPending = () => { pending.value?.run?.(); pending.value = null }
                   <div class="min-w-0">
                     <p class="truncate text-sm font-bold text-forest-dark">{{ s.name }}</p>
                     <p class="truncate text-[12px] text-forest-muted">{{ s.email }}</p>
+                    <div class="mt-1 flex flex-wrap items-center gap-1">
+                      <span class="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-700">{{ t('Staff') }}</span>
+                      <span
+                        class="truncate rounded-full px-2 py-0.5 text-[10px] font-bold"
+                        :class="s.branch_is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'"
+                      >
+                        {{ s.branch_is_active
+                          ? t('Active branch: {name}', { name: s.branch_name })
+                          : t('Inactive branch: {name}', { name: s.branch_name }) }}
+                      </span>
+                    </div>
                   </div>
                 </div>
                 <div class="flex shrink-0 items-center gap-1.5">

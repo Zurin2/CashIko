@@ -107,7 +107,11 @@ class CashIkoCoverageTest extends TestCase
     {
         $business = $this->onboard();
 
-        $this->actingAs($business->owner)->post('/data/reset')->assertRedirect('/');
+        // A wrong phrase does nothing at all.
+        $this->actingAs($business->owner)->post('/data/reset', ['confirm' => 'reset'])->assertSessionHas('error');
+        $this->assertDatabaseHas('businesses', ['id' => $business->id]);
+
+        $this->actingAs($business->owner)->post('/data/reset', ['confirm' => 'reset my store data'])->assertRedirect('/');
 
         $this->assertDatabaseMissing('businesses', ['id' => $business->id]);
         $this->assertDatabaseCount('products', 0);

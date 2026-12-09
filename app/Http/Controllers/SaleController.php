@@ -40,7 +40,9 @@ class SaleController extends Controller
             ->limit(500)
             ->get();
 
-        $products = $business->products()->orderBy('name')->get();
+        $products = $business->products()
+            ->when($branchId, fn ($q) => $q->whereBranchId($branchId))
+            ->orderBy('name')->get();
         $customers = $business->customers()->orderBy('name')->get();
         $branches = $business->branches()->get();
 
@@ -113,8 +115,8 @@ class SaleController extends Controller
             return back()->with('error', __('Invalid payment method.'));
         }
 
-        [, $fallback] = Period::branch($business, null);
-        $branchId = collect([$data['branch_id'] ?? null, $fallback])->first(fn ($id) => $business->branches()->where('id', $id)->where('is_active', true)->exists()
+        [$selected, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
+        $branchId = $selected ?: collect([$data['branch_id'] ?? null, $fallback])->first(fn ($id) => $business->branches()->where('id', $id)->where('is_active', true)->exists()
         );
 
         try {
@@ -122,6 +124,7 @@ class SaleController extends Controller
                 // Lock products so concurrent POS terminals cannot oversell.
                 $products = $business->products()
                     ->whereIn('id', collect($data['items'])->pluck('product_id'))
+                    ->when($branchId, fn ($q) => $q->whereBranchId($branchId))
                     ->lockForUpdate()
                     ->get()->keyBy('id');
 

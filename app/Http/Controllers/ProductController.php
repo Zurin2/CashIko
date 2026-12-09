@@ -135,8 +135,8 @@ class ProductController extends Controller
             'expiration_date' => 'nullable|date',
         ]);
 
-        [$all, $fallback] = Period::branch($business, null);
-        $data['branch_id'] = collect([$data['branch_id'] ?? null, $fallback])->first(fn ($id) => $business->branches()->where('id', $id)->exists()
+        [$all, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
+        $data['branch_id'] = collect([$data['branch_id'] ?? null, $all, $fallback])->first(fn ($id) => $business->branches()->where('id', $id)->exists()
         );
         $data['low_stock_threshold'] = $data['low_stock_threshold'] ?? $business->low_stock_threshold;
 
@@ -211,7 +211,7 @@ class ProductController extends Controller
             'supplier' => 'nullable|string|max:120',
         ]);
 
-        [$all, $fallback] = Period::branch($business, $request->query('branch'));
+        [$all, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
         $branchId = $product->branch_id ?: $fallback;
 
         // Stock increment, movement, and expense must land together or not at all.
@@ -269,7 +269,7 @@ class ProductController extends Controller
             return back()->with('error', __('Enter a quantity for at least one product.'));
         }
 
-        [, $fallback] = Period::branch($business, $request->query('branch'));
+        [, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
         $supplier = $data['supplier'] ?? null;
         $count = 0;
         $total = 0.0;

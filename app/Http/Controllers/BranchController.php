@@ -19,7 +19,7 @@ class BranchController extends Controller
         $stats = $branches->mapWithKeys(function ($b) use ($business, $today) {
             $sales = $business->sales()->active()->whereBranchId($b->id)->where('date_time', '>=', $today)->get();
             $products = $business->products()->whereBranchId($b->id)->get();
-            $lowCount = $products->filter(fn ($p) => $p->quantity <= max($p->low_stock_threshold, $business->low_stock_threshold))->count();
+            $lowCount = $products->filter(fn ($p) => $p->quantity <= $p->low_stock_threshold)->count();
             $cost = $sales->sum('total_cost');
 
             return [$b->id => [

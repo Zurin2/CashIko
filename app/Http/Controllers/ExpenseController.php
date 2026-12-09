@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Expense;
+use App\Models\ExpenseCategory;
 use App\Support\Period;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -13,7 +14,9 @@ class ExpenseController extends Controller
     public function index(Request $request)
     {
         $business = $request->user()->business;
-        [$branchId, $fallback] = Period::branch($business, $request->query('branch'));
+        ExpenseCategory::ensureDefaults($business);
+
+        [$branchId, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
 
         $start = Period::resolve($request->query('range', 'month')) ?: Period::month();
         $category = $request->query('category', 'all');
@@ -26,6 +29,10 @@ class ExpenseController extends Controller
             ->limit(500)
             ->get();
 
+        // Usage counts are business-wide: a category used in another branch is
+        // still in use, so the manage sheet must not offer to delete it.
+        $use = $business->expenses()->distinct()->pluck('category')->countBy()->all();
+
         return Inertia::render('Expenses/Index', [
             'expenses' => $expenses->map(fn ($e) => [
                 'id' => $e->id,
@@ -37,7 +44,12 @@ class ExpenseController extends Controller
                 'branch_id' => $e->branch_id,
             ]),
             'total' => $expenses->sum('amount'),
-            'categories' => Expense::CATEGORIES,
+            'categories' => $business->expenseCategories()->pluck('name')->values(),
+            'categoryList' => $business->expenseCategories()->get()->map(fn ($c) => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'used' => (int) ($use[$c->name] ?? 0),
+            ])->values(),
             'filters' => ['range' => $request->query('range', 'month'), 'category' => $category],
         ]);
     }
@@ -48,15 +60,25 @@ class ExpenseController extends Controller
 
         $data = $request->validate([
             'amount' => 'required|numeric|min:0.5',
-            'category' => 'required|in:'.implode(',', Expense::CATEGORIES),
-            'custom_category' => 'nullable|required_if:category,Other|string|max:60',
+            'category' => 'required|string|max:60',
+            'custom_category' => 'nullable|string|max:60',
             'date' => 'required|date',
             'note' => 'nullable|string|max:500',
         ]);
 
-        [$all, $fallback] = Period::branch($business, $request->query('branch'));
+        // "Other" plus a typed name becomes a real category, so it appears in
+        // the list and the chips from then on.
+        $data['category'] = trim(
+            $data['category'] === 'Other' && trim((string) ($data['custom_category'] ?? '')) !== ''
+                ? $data['custom_category']
+                : $data['category']
+        );
+        $data['custom_category'] = null;
+        ExpenseCategory::remember($business, $data['category']);
 
-        $business->expenses()->create($data + ['branch_id' => $fallback]);
+        [$all, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
+
+        $business->expenses()->create($data + ['branch_id' => $all ?: $fallback]);
 
         return redirect()->to('/expenses')->with('success', __('Expense logged: ₱:amount', ['amount' => number_format($data['amount'], 2)]));
     }

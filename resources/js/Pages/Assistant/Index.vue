@@ -40,7 +40,10 @@ const ask = (question) => {
   sending.value = true
   scrollDown()
 
-  router.post(route('assistant.ask'), { question: q }, {
+  router.post(route('assistant.ask'), {
+    question: q,
+    branch: new URLSearchParams(window.location.search).get('branch') || null,
+  }, {
     preserveState: true,
     replace: true,
     only: ['messages'],

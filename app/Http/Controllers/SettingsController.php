@@ -32,7 +32,6 @@ class SettingsController extends Controller
             'type' => 'required|string|max:120',
             'location' => 'required|string|max:120',
             'default_due_days' => 'required|integer|min:1|max:365',
-            'default_reminder_tone' => 'required|in:gentle,firm',
             'low_stock_threshold' => 'required|integer|min:0|max:1000',
             'language' => 'required|in:english,filipino',
         ]);
