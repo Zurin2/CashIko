@@ -90,6 +90,9 @@ class BranchController extends Controller
             return redirect()->to('/branches')->with('success', __('Branch :name has records, so it was deactivated instead of deleted.', ['name' => $branch->name]));
         }
 
+        // An empty branch is removed for real, and its staff logins go with it:
+        // a login with no branch to sign in to would be a dead account.
+        $branch->staff()->delete();
         $branch->delete();
 
         return redirect()->to('/branches')->with('success', __('Branch :name deleted.', ['name' => $branch->name]));

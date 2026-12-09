@@ -54,6 +54,15 @@ class Period
      */
     public static function branch($business, ?string $param): array
     {
+        // Staff are pinned to one branch. Ignore ?branch entirely so a crafted
+        // query string cannot pull another branch's numbers.
+        $user = auth()->user();
+        if ($user && method_exists($user, 'isStaff') && $user->isStaff()) {
+            $pinned = $user->branch_id;
+
+            return [$pinned, $pinned];
+        }
+
         $selected = null; // null = all branches
 
         if ($param && $param !== 'all') {

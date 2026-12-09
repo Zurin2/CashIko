@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BranchScoped;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class Sale extends Model
 {
+    use BranchScoped;
+
     protected $fillable = [
         'business_id', 'branch_id', 'customer_id', 'customer_name',
         'date_time', 'payment_type', 'total', 'total_cost',

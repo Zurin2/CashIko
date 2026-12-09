@@ -19,6 +19,7 @@ export default {
   'No reminders needed': 'Walang kailangang paalalahanan',
   'All customers are up to date, or nothing is overdue.': 'Lahat ng customer ay updated, o wala pang overdue.',
   'Hi {name}, a friendly reminder that you have an outstanding balance of {amount} at {business}, due {date}. Thank you!': 'Hi {name}, paalala lang na may utang kang {amount} sa {business}, due {date}. Salamat!',
+  'Hi {name}, a reminder that your outstanding balance of {amount} at {business} was due {date}. Please settle it as soon as possible. Thank you!': 'Hi {name}, paalala na ang utang mong {amount} sa {business} ay dapat bayaran noong {date}. Paki-settle na po sa lalong madaling panahon. Salamat!',
 
   'Back': 'Bumalik',
   'Current balance': 'Kasalukuyang balanse',

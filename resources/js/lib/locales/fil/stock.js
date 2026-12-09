@@ -79,5 +79,13 @@ export default {
   '{name} and its stock history entry will be removed. This cannot be undone.':
     'Mabubura ang {name} at ang stock history entry nito. Hindi na ito maibabalik.',
   'Confirm': 'Kumpirmahin',
+  'Add a product first.': 'Magdagdag muna ng product.',
+  'Add qty': 'Magdagdag ng qty',
+  'Bulk restock': 'Maramihang restock',
+  'Cost each': 'Puhunan bawat isa',
+  'No products to restock': 'Walang product na ma-restock',
+  'Products in this restock:': 'Mga product sa restock na ito:',
+  'Type how many you received. Products left at 0 are skipped.': 'Ilagay kung ilan ang natanggap. Ang product na 0 ang qty ay lalaktawan.',
+  'Enter a quantity for at least one product.': 'Maglagay ng qty para sa kahit isang product.',
   'Working…': 'Ginagawa…',
 }

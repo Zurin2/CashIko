@@ -93,4 +93,5 @@ For an overview of features, database structure, technologies used, and architec
 | :--- | :--- |
 | Run all checks / tests | `php artisan test` |
 | Reset database | `php artisan migrate:fresh --seed` |
+| Seed a demo shop for a presentation | `php artisan db:seed --class=DemoSeeder` (owner login is the Aling Nena account the seeder creates) |
 | Build for production | `npm run build` |

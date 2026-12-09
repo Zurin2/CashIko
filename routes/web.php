@@ -13,6 +13,7 @@ use App\Http\Controllers\ProductController;
 use App\Http\Controllers\ReportsController;
 use App\Http\Controllers\SaleController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\StaffController;
 use App\Http\Controllers\StockOptionController;
 use App\Http\Controllers\SuperadminController;
 use App\Http\Controllers\UtangController;
@@ -23,7 +24,9 @@ use Inertia\Inertia;
 /* Public landing (§8.1): logged-in users go straight to /home. */
 Route::get('/', function () {
     if (auth()->check()) {
-        return redirect()->to(auth()->user()->business ? '/home' : '/onboarding');
+        $user = auth()->user();
+
+        return redirect()->to($user->business || $user->isStaff() ? '/home' : '/onboarding');
     }
 
     return Inertia::render('Landing', [
@@ -32,12 +35,12 @@ Route::get('/', function () {
     ]);
 })->name('landing');
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/onboarding', [OnboardingController::class, 'show'])->name('onboarding.show');
     Route::post('/onboarding', [OnboardingController::class, 'store'])->name('onboarding.store');
 });
 
-Route::middleware(['auth', 'business'])->group(function () {
+Route::middleware(['auth', 'business', 'staff.section'])->group(function () {
     Route::get('/home', [HomeController::class, 'index'])->name('home');
 
     // Sales + POS (§8.4–8.5)
@@ -82,6 +85,14 @@ Route::middleware(['auth', 'business'])->group(function () {
     Route::post('/branches', [BranchController::class, 'store'])->name('branches.store');
     Route::post('/branches/{branch}', [BranchController::class, 'update'])->name('branches.update');
     Route::delete('/branches/{branch}', [BranchController::class, 'destroy'])->name('branches.destroy');
+
+    // Staff accounts (owner only): one login per branch, credentials visible.
+    Route::middleware('admin')->group(function () {
+        Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
+        Route::post('/staff', [StaffController::class, 'store'])->name('staff.store');
+        Route::post('/staff/{staff}', [StaffController::class, 'update'])->name('staff.update');
+        Route::delete('/staff/{staff}', [StaffController::class, 'destroy'])->name('staff.destroy');
+    });
 
     // Assistant (prem, §8.12)
     Route::get('/assistant', [AssistantController::class, 'index'])->name('assistant.index');

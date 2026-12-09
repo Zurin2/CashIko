@@ -26,12 +26,17 @@ class HandleInertiaRequests extends Middleware
                     'name' => $user->name,
                     'email' => $user->email,
                     'is_superadmin' => $user->is_superadmin,
+                    'role' => $user->role,
+                    'is_staff' => $user->isStaff(),
+                    'branch_id' => $user->branch_id,
                 ] : null,
             ],
             'business' => $business ? $this->businessProps($business) : null,
-            'branches' => $business ? $business->branches()->get()->map(
-                fn ($b) => ['id' => $b->id, 'name' => $b->name, 'location' => $b->location, 'is_active' => $b->is_active]
-            )->all() : [],
+            'branches' => $business ? ($user->isStaff()
+                ? $business->branches()->whereKey($user->branch_id)->get()
+                : $business->branches()->get())->map(
+                    fn ($b) => ['id' => $b->id, 'name' => $b->name, 'location' => $b->location, 'is_active' => $b->is_active]
+                )->all() : [],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),

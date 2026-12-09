@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BranchScoped;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -10,6 +11,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class UtangEntry extends Model
 {
+    use BranchScoped;
+
     protected $fillable = [
         'business_id', 'branch_id', 'customer_id', 'customer_name',
         'sale_id', 'type', 'amount', 'date', 'due_date', 'note', 'recorded_by_id',

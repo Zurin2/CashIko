@@ -160,13 +160,18 @@ const savePayment = () => {
 }
 
 /* ---- Reminder text: copy it, or hand it to the phone's SMS app ---- */
-const reminderBody = (c) =>
-  t('Hi {name}, a friendly reminder that you have an outstanding balance of {amount} at {business}, due {date}. Thank you!', {
+const reminderBody = (c) => {
+  const values = {
     name: c.name,
     amount: peso(c.balance),
     business: usePage().props.business.name,
     date: c.oldest_due ? friendlyDate(c.oldest_due) : t('no due date'),
-  })
+  }
+
+  return usePage().props.business.default_reminder_tone === 'firm'
+    ? t('Hi {name}, a reminder that your outstanding balance of {amount} at {business} was due {date}. Please settle it as soon as possible. Thank you!', values)
+    : t('Hi {name}, a friendly reminder that you have an outstanding balance of {amount} at {business}, due {date}. Thank you!', values)
+}
 
 const copied = ref(false)
 

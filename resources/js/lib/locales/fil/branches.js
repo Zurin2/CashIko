@@ -36,4 +36,7 @@ export default {
   'Historical records stay intact even if this branch goes inactive.': 'Hindi mabubura ang mga lumang record kahit maging inactive ang branch.',
   'Enter a branch name.': 'Ilagay ang pangalan ng branch.',
   'Select a city.': 'Pumili ng lungsod.',
+  'Delete branch?': 'Burahin ang branch?',
+  'Delete {name}? It has no records, so this cannot be undone.': 'Burahin ang {name}? Wala itong record, kaya hindi na maibabalik.',
+  '{name} has sales or stock history, so it will be deactivated instead of deleted. You can reactivate it later.': 'May sales o stock history ang {name}, kaya i-de-deactivate ito sa halip na burahin. Puwede mong i-reactivate mamaya.',
 }

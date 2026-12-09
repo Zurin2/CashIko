@@ -7,4 +7,5 @@ export default {
   'Yesterday': 'Kahapon',
   'day': 'araw',
   'No expenses in this period.': 'Walang gastos sa panahong ito.',
+  'Cancel': 'Kanselahin',
 }

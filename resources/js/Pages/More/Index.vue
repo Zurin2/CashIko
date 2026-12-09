@@ -11,39 +11,47 @@ import { computed, ref } from 'vue'
 import { Head, Link, router, usePage } from '@inertiajs/vue3'
 import {
   ReceiptText, BarChart3, CalendarDays, Building2, Sparkles,
-  CreditCard, Settings as SettingsIcon, LogOut, ChevronRight, ArrowLeft, Gem,
+  CreditCard, Settings as SettingsIcon, LogOut, ChevronRight, ArrowLeft, Gem, ShieldCheck,
 } from 'lucide-vue-next'
 import { t } from '@/lib/i18n'
 
 const page = usePage()
 const business = computed(() => page.props.business)
 const isPremium = computed(() => business.value?.plan === 'premium')
+const isStaff = computed(() => page.props.auth.user?.is_staff === true)
 const initial = computed(() => (page.props.auth.user?.name || '?').slice(0, 1).toUpperCase())
 const loggingOut = ref(false)
 
-const groups = [
+const groups = computed(() => [
   {
     title: 'Money',
     items: [
       { label: 'Expenses', href: route('expenses.index'), icon: ReceiptText },
-      { label: 'Reports', href: route('reports.index'), icon: BarChart3 },
-      { label: 'Daily Summary', href: route('daily.index'), icon: CalendarDays },
+      { label: 'Reports', href: route('reports.index'), icon: BarChart3, adminOnly: true },
+      { label: 'Daily Summary', href: route('daily.index'), icon: CalendarDays, adminOnly: true },
     ],
   },
   {
     title: 'Business',
     items: [
-      { label: 'Branches', href: route('branches.index'), icon: Building2, premium: true },
-      { label: 'Ask CashIko', href: route('assistant.index'), icon: Sparkles, premium: true },
-      { label: 'Pricing / Upgrade', href: route('pricing.index'), icon: CreditCard },
-      { label: 'Settings', href: route('settings.index'), icon: SettingsIcon },
+      { label: 'Branches', href: route('branches.index'), icon: Building2, premium: true, adminOnly: true },
+      { label: 'Staff', href: route('staff.index'), icon: ShieldCheck, adminOnly: true },
+      { label: 'Ask CashIko', href: route('assistant.index'), icon: Sparkles, premium: true, adminOnly: true },
+      { label: 'Pricing / Upgrade', href: route('pricing.index'), icon: CreditCard, adminOnly: true },
+      { label: 'Settings', href: route('settings.index'), icon: SettingsIcon, adminOnly: true },
     ],
   },
 ]
+  .map((g) => ({ ...g, items: g.items.filter((item) => !isStaff.value || !item.adminOnly) }))
+  .filter((g) => g.items.length))
 
 /* One running index so the stagger reads top to bottom across groups. */
-let n = 0
-const order = groups.map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, i: n++ })) }))
+const order = computed(() => {
+  let n = 0
+
+  return groups.value.map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, i: n++ })) }))
+})
+const totalItems = computed(() => order.value.reduce((sum, g) => sum + g.items.length, 0))
 
 const logout = () =>
   router.post(route('logout'), undefined, { onFinish: () => (loggingOut.value = false) })
@@ -106,7 +114,7 @@ const logout = () =>
 
       <button
         class="rise mt-8 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-red-600 transition-colors duration-150 hover:bg-red-50 active:scale-[0.99] disabled:opacity-40"
-        :style="{ '--i': n + 1 }"
+        :style="{ '--i': totalItems + 1 }"
         :disabled="loggingOut"
         @click="loggingOut = true; logout()"
       >

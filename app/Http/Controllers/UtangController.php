@@ -140,7 +140,7 @@ class UtangController extends Controller
             'recorded_by_id' => $business->user_id,
         ]);
 
-        return redirect()->to('/utang')->with('success', __('Utang recorded for :name: â‚±:amount', ['name' => $customer->name, 'amount' => number_format($data['amount'], 2)]));
+        return redirect()->to('/utang')->with('success', __('Utang recorded for :name: ₱:amount', ['name' => $customer->name, 'amount' => number_format($data['amount'], 2)]));
     }
 
     /** Payment attribution: viewing All Branches credits the branch owed the most (Â§7.9). */
@@ -212,7 +212,7 @@ class UtangController extends Controller
         $customer = $request->user()->business->customers()->findOrFail($customerId);
         $customer->update(['tag' => $data['tag']]);
 
-        return back()->with('success', __('Saved: :name â†’ :tag.', ['name' => $customer->name, 'tag' => $data['tag']]));
+        return back()->with('success', __('Saved: :name → :tag.', ['name' => $customer->name, 'tag' => $data['tag']]));
     }
 
     /** Void one ledger row. A POS-linked row must be voided through its sale. */

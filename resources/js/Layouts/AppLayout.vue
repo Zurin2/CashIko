@@ -24,6 +24,7 @@ const fabOpen = ref(false)
 const branches = computed(() => page.props.branches || [])
 const business = computed(() => page.props.business)
 const isPremium = computed(() => business.value?.plan === 'premium')
+const isStaff = computed(() => page.props.auth.user?.is_staff === true)
 
 /* One branch means there is nothing to switch between — no selector. */
 const activeBranches = computed(() => branches.value.filter((b) => b.is_active))
@@ -62,26 +63,32 @@ const tabs = [
   { label: t('More'), path: '/more', href: url('more'), icon: Menu, active: computed(() => page.url.startsWith('/more')) },
 ]
 
-const sidebar = [
-  { label: t('Home'), href: url('home') },
-  { label: t('Sales'), href: url('sales.index') },
-  { label: t('Stock'), href: url('stock.index') },
-  { label: t('Debts'), href: url('utang.index') },
-  { label: t('Expenses'), href: url('expenses.index') },
-  { label: t('Reports'), href: url('reports.index') },
-  { label: t('Daily Summary'), href: url('daily.index') },
-  { label: t('Branches'), href: url('branches.index'), premium: true },
-  { label: t('Ask CashIko'), href: url('assistant.index'), premium: true },
-  { label: t('Pricing'), href: url('pricing.index') },
-  { label: t('Settings'), href: url('settings.index') },
-]
+const sidebar = computed(() => {
+  const items = [
+    { label: t('Home'), href: url('home') },
+    { label: t('Sales'), href: url('sales.index') },
+    { label: t('Stock'), href: url('stock.index') },
+    { label: t('Debts'), href: url('utang.index') },
+    { label: t('Expenses'), href: url('expenses.index') },
+    { label: t('Reports'), href: url('reports.index'), adminOnly: true },
+    { label: t('Daily Summary'), href: url('daily.index'), adminOnly: true },
+    { label: t('Branches'), href: url('branches.index'), premium: true, adminOnly: true },
+    { label: t('Staff'), href: url('staff.index'), adminOnly: true },
+    { label: t('Ask CashIko'), href: url('assistant.index'), premium: true, adminOnly: true },
+    { label: t('Pricing'), href: url('pricing.index'), adminOnly: true },
+    { label: t('Settings'), href: url('settings.index'), adminOnly: true },
+  ]
+
+  /* Staff only see the day-to-day screens for their own branch. */
+  return items.filter((item) => !isStaff.value || !item.adminOnly)
+})
 
 /* Three core writes, plus the assistant for premium shops only. */
 const fabButtons = computed(() => [
   { label: t('Add Sale'), href: url('sales.index', { new: 1 }) },
   { label: t('Add Debt'), href: url('utang.index', { new: 1 }) },
   { label: t('Add Expense'), href: url('expenses.index', { new: 1 }) },
-  ...(isPremium.value ? [{ label: t('Ask CashIko'), href: url('assistant.index') }] : []),
+  ...(isPremium.value && !isStaff.value ? [{ label: t('Ask CashIko'), href: url('assistant.index') }] : []),
 ])
 
 const logout = () => router.post(route('logout'))

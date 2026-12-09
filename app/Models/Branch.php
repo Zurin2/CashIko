@@ -17,4 +17,10 @@ class Branch extends Model
     {
         return $this->belongsTo(Business::class);
     }
+
+    /** Staff accounts pinned to this branch (one per branch in the demo). */
+    public function staff()
+    {
+        return $this->hasMany(User::class);
+    }
 }
