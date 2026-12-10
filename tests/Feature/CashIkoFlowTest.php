@@ -417,6 +417,23 @@ class CashIkoFlowTest extends TestCase
         $this->assertStringContainsString('Highest sales', $branchesAnswer);
     }
 
+    public function test_assistant_handles_small_talk_and_quick_math(): void
+    {
+        config(['services.gemini.key' => null, 'services.assistant.url' => null, 'services.assistant.key' => null]);
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $service = app(\App\Services\AssistantService::class);
+
+        $this->assertSame('1 + 1 = 2.', $service->answer($business->fresh(), 'What is 1+1?'));
+        $this->assertStringContainsString('= 14', $service->answer($business->fresh(), '2 + 3 * 4'));
+        $this->assertStringContainsString('= 10', $service->answer($business->fresh(), 'what is 5% of 200?'));
+        $this->assertStringContainsString('You cannot divide by zero', $service->answer($business->fresh(), '10 / 0'));
+        $this->assertStringContainsString('I am CashIko', $service->answer($business->fresh(), 'who are you?'));
+        $this->assertStringContainsString('welcome', $service->answer($business->fresh(), 'thanks!'));
+        $this->assertStringContainsString('how can i help', mb_strtolower($service->answer($business->fresh(), 'hi')));
+    }
+
     public function test_maya_can_be_deleted_for_good_but_cash_and_gcash_cannot(): void
     {
         $business = $this->onboard();

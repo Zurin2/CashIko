@@ -213,6 +213,12 @@ class AssistantService
             return $direct;
         }
 
+        // Small talk and arithmetic stay offline: no key, no guessing.
+        $chat = $this->conversational($context, $question, $language);
+        if ($chat !== null) {
+            return $chat;
+        }
+
         if (config('services.gemini.key')) {
             $gemini = $this->askGemini($context, $question, $language);
             if ($gemini !== null) {
@@ -569,6 +575,294 @@ class AssistantService
                 $this->peso($c['week']['sales']),
                 $this->peso($c['week']['profit']),
             );
+    }
+
+    /**
+     * Small talk plus quick arithmetic. Runs after the data intents so a
+     * business question always keeps its exact numbers, and before any LLM so
+     * "what is 1+1" still gets a straight answer with no API key.
+     */
+    private function conversational(array $c, string $question, string $language): ?string
+    {
+        $q = trim(mb_strtolower($question));
+        $fil = $language === 'filipino';
+        $say = fn (string $en, string $ph): string => $fil ? $ph : $en;
+
+        if ($q === '') {
+            return null;
+        }
+
+        $math = $this->solveMath($q, $fil);
+        if ($math !== null) {
+            return $math;
+        }
+
+        $word = fn (string $w): bool => (bool) preg_match('/(?<![a-z])'.preg_quote($w, '/').'(?![a-z])/u', $q);
+        $any = fn (array $words): bool => (bool) array_filter($words, $word);
+        $short = mb_strlen($q) <= 48;
+
+        if ($short && $any(['how are you', 'kumusta ka', 'kamusta ka', 'how is it going', "how's it going", 'musta'])) {
+            return $say(
+                'I am doing well, thanks for asking! Today you have '.$this->peso($c['today']['sales']).' in sales from '.$c['today']['txns'].' transactions. How can I help?',
+                'Mabuti naman, salamat sa pagtanong! Ngayon may '.$this->peso($c['today']['sales']).' kang benta mula sa '.$c['today']['txns'].' transaksyon. Ano ang maitutulong ko?'
+            );
+        }
+
+        if ($short && $any(['hi', 'hello', 'hey', 'yo', 'kumusta', 'kamusta', 'good morning', 'good afternoon', 'good evening', 'magandang umaga', 'magandang hapon', 'magandang gabi'])) {
+            return $say(
+                'Hi! I am here. Ask me about your sales, utang, stock or expenses, or throw me a quick sum like 1+1. How can I help?',
+                'Kumusta! Nandito ako. Itanong mo ang benta, utang, stock o gastos mo, o subukan ang bilisang math tulad ng 1+1.'
+            );
+        }
+
+        if ($short && $any(['who are you', 'what are you', 'your name', 'ano ka', 'sino ka', 'pangalan mo'])) {
+            return $say(
+                'I am CashIko, your shop assistant. I read your sales, utang, stock and expenses so you do not have to — and yes, I can do quick math like 1+1 too.',
+                'Ako si CashIko, ang assistant ng tindahan mo. Binabasa ko ang benta, utang, stock at gastos mo — at oo, kaya ko rin ang simpleng math tulad ng 1+1.'
+            );
+        }
+
+        if ($short && $any(['what can you do', 'help', 'tulong', 'ano ang kaya mo', 'how can you help'])) {
+            return $say(
+                'Ask me: biggest or lowest utang, what is running low, best seller, branch comparison, profit or expenses for today, this week or this month. I can also handle quick sums, dates and small talk.',
+                'Itanong mo: pinakamalaking o pinakamaliit na utang, anong malapit nang maubos, best seller, paghahambing ng branches, kita o gastos ngayon, ngayong linggo o ngayong buwan. Kaya ko rin ang math, petsa at simpleng usapan.'
+            );
+        }
+
+        if ($short && $any(['thank you', 'thanks', 'salamat', 'thankyou'])) {
+            return $say(
+                'You are welcome! Anything else you want to check?',
+                'Walang anuman! May iba ka pa bang gustong tingnan?'
+            );
+        }
+
+        if ($short && $any(['goodbye', 'bye', 'see you', 'paalam', 'hanggang'])) {
+            return $say(
+                'See you! I will keep an eye on the numbers for you.',
+                'Paalam! Bantay ko ang mga numero mo.'
+            );
+        }
+
+        if ($short && $any(['what time', 'the time', 'anong oras', 'oras na'])) {
+            return $say(
+                'It is '.now()->format('g:i A').' on '.now()->format('l, F j, Y').'.',
+                'Ika-'.now()->format('g:i A').' ngayong '.now()->translatedFormat('l, F j, Y').'.'
+            );
+        }
+
+        if ($short && $any(['what date', "today's date", 'what day', 'anong petsa', 'anong araw', 'date today'])) {
+            return $say(
+                'Today is '.now()->format('l, F j, Y').'.',
+                'Ngayon ay '.now()->translatedFormat('l, F j, Y').'.'
+            );
+        }
+
+        return null;
+    }
+
+    /** Solves "what is 1+1", "15% of 200" and "2 + 3 * 4" without eval(). */
+    private function solveMath(string $q, bool $fil): ?string
+    {
+        if (preg_match('/(\d+(?:\.\d+)?)\s*(?:%|percent)\s*(?:of|ng)\s*(\d+(?:\.\d+)?)/u', $q, $m)) {
+            $value = (float) $m[1] / 100 * (float) $m[2];
+
+            return $m[1].'% '.($fil ? 'ng ' : 'of ').$m[2].' = '.$this->formatNumber($value).'.';
+        }
+
+        $text = str_replace([',', '×', '÷'], ['', '*', '/'], $q);
+        $text = preg_replace(
+            ['/\b(what is the answer to|whats the answer to|what is|whats|what\'s|how much is|calculate|compute|solve|please|po|nga|ano ang|magkano ang)\b/u',
+             '/\b(divided by|divide by|over)\b/u',
+             '/\b(multiplied by|multiply by|times)\b/u',
+             '/\b(plus|added to|add)\b/u',
+             '/\b(minus|subtract)\b/u'],
+            [' ', '/', '*', '+', '-'],
+            $text
+        );
+        $text = preg_replace('/(?<=\d)\s*x\s*(?=\d)/u', '*', $text);
+
+        $candidates = [];
+        preg_match_all('/[\d.+\-*\/^()\s]+/', $text, $matches);
+        foreach ($matches[0] as $candidate) {
+            $expr = trim(preg_replace('/\s+/', ' ', $candidate));
+            if (preg_match('/\d/', $expr) && preg_match('/[+\-*\/^]/', $expr)) {
+                $candidates[] = $expr;
+            }
+        }
+
+        foreach ($candidates as $expr) {
+            // A phone number or date is not a sum: three or more groups with a
+            // leading zero is almost always one.
+            $groups = preg_split('/[^0-9.]+/', $expr, -1, PREG_SPLIT_NO_EMPTY);
+            $phoneLike = count($groups) >= 3 && ! str_contains($expr, '(')
+                && (bool) array_filter($groups, fn ($g) => strlen($g) > 1 && $g[0] === '0');
+            if ($phoneLike) {
+                continue;
+            }
+
+            $value = $this->evaluateMath($expr);
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_nan($value)) {
+                return $fil ? 'Hindi mo maaaring hatiin sa zero.' : 'You cannot divide by zero.';
+            }
+
+            if (! is_finite($value)) {
+                continue;
+            }
+
+            $pretty = preg_replace('/([+\-*\/^])/u', ' $1 ', $expr);
+            $pretty = trim(preg_replace('/\s+/', ' ', $pretty));
+
+            return $pretty.' = '.$this->formatNumber($value).'.';
+        }
+
+        return null;
+    }
+
+    private function evaluateMath(string $expr): ?float
+    {
+        $i = 0;
+        $value = $this->parseSum($expr, $i);
+        if ($value === null) {
+            return null;
+        }
+        $this->skipSpaces($expr, $i);
+
+        return $i === strlen($expr) ? $value : null;
+    }
+
+    private function skipSpaces(string $s, int &$i): void
+    {
+        $length = strlen($s);
+        while ($i < $length && ctype_space($s[$i])) {
+            $i++;
+        }
+    }
+
+    private function parseSum(string $s, int &$i): ?float
+    {
+        $left = $this->parseProduct($s, $i);
+        if ($left === null) {
+            return null;
+        }
+
+        while (true) {
+            $this->skipSpaces($s, $i);
+            if ($i >= strlen($s) || ($s[$i] !== '+' && $s[$i] !== '-')) {
+                break;
+            }
+            $op = $s[$i++];
+            $right = $this->parseProduct($s, $i);
+            if ($right === null) {
+                return null;
+            }
+            $left = $op === '+' ? $left + $right : $left - $right;
+        }
+
+        return $left;
+    }
+
+    private function parseProduct(string $s, int &$i): ?float
+    {
+        $left = $this->parsePower($s, $i);
+        if ($left === null) {
+            return null;
+        }
+
+        while (true) {
+            $this->skipSpaces($s, $i);
+            if ($i >= strlen($s) || ($s[$i] !== '*' && $s[$i] !== '/')) {
+                break;
+            }
+            $op = $s[$i++];
+            $right = $this->parsePower($s, $i);
+            if ($right === null) {
+                return null;
+            }
+            if ($op === '/') {
+                if (abs($right) < 1e-12) {
+                    return NAN;
+                }
+                $left /= $right;
+            } else {
+                $left *= $right;
+            }
+        }
+
+        return $left;
+    }
+
+    private function parsePower(string $s, int &$i): ?float
+    {
+        $base = $this->parseFactor($s, $i);
+        if ($base === null) {
+            return null;
+        }
+
+        $this->skipSpaces($s, $i);
+        if ($i < strlen($s) && $s[$i] === '^') {
+            $i++;
+            $exponent = $this->parsePower($s, $i);
+
+            return $exponent === null ? null : $base ** $exponent;
+        }
+
+        return $base;
+    }
+
+    private function parseFactor(string $s, int &$i): ?float
+    {
+        $this->skipSpaces($s, $i);
+        if ($i >= strlen($s)) {
+            return null;
+        }
+
+        $char = $s[$i];
+        if ($char === '-') {
+            $i++;
+            $value = $this->parseFactor($s, $i);
+
+            return $value === null ? null : -$value;
+        }
+        if ($char === '+') {
+            $i++;
+
+            return $this->parseFactor($s, $i);
+        }
+        if ($char === '(') {
+            $i++;
+            $value = $this->parseSum($s, $i);
+            if ($value === null) {
+                return null;
+            }
+            $this->skipSpaces($s, $i);
+            if ($i >= strlen($s) || $s[$i] !== ')') {
+                return null;
+            }
+            $i++;
+
+            return $value;
+        }
+        if (preg_match('/\G\d+(?:\.\d+)?|\.\d+/', $s, $m, 0, $i)) {
+            $i += strlen($m[0]);
+
+            return (float) $m[0];
+        }
+
+        return null;
+    }
+
+    private function formatNumber(float $n): string
+    {
+        $rounded = round($n, 6);
+        if (abs($rounded - round($rounded)) < 0.0000005) {
+            return number_format($rounded, 0, '.', ',');
+        }
+
+        return rtrim(rtrim(number_format($rounded, 6, '.', ','), '0'), '.');
     }
 
     private function peso($n): string
