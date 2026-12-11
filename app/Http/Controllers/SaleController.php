@@ -116,15 +116,17 @@ class SaleController extends Controller
         }
 
         [$selected, $fallback] = Period::branch($business, $request->input('branch', $request->query('branch')));
-        $branchId = $selected ?: collect([$data['branch_id'] ?? null, $fallback])->first(fn ($id) => $business->branches()->where('id', $id)->where('is_active', true)->exists()
-        );
 
         try {
-            $sale = DB::transaction(function () use ($business, $data, $branchId) {
+            $sale = DB::transaction(function () use ($business, $data, $selected, $fallback) {
                 // Lock products so concurrent POS terminals cannot oversell.
+                // The lookup is business-scoped only: the cart holds exact
+                // product ids and every product row already carries its own
+                // branch. Filtering it by the write branch rejected items the
+                // owner picked on "All branches" ("Some items no longer
+                // exist"). Staff stay pinned by the BranchScoped global scope.
                 $products = $business->products()
                     ->whereIn('id', collect($data['items'])->pluck('product_id'))
-                    ->when($branchId, fn ($q) => $q->whereBranchId($branchId))
                     ->lockForUpdate()
                     ->get()->keyBy('id');
 
@@ -157,6 +159,20 @@ class SaleController extends Controller
                     $total += $product->selling_price * $line['quantity'];
                     $totalCost += $product->cost_price * $line['quantity'];
                 }
+
+                // Where the sale belongs: an explicitly selected branch wins;
+                // otherwise the branch the items came from when they agree;
+                // otherwise the first active branch (the "All branches" write
+                // fallback). The items keep their own branch either way.
+                $itemBranches = collect($items)
+                    ->map(fn ($line) => $products[$line['product_id']]->branch_id)
+                    ->unique()
+                    ->filter();
+                $branchId = $selected ?: ($itemBranches->count() === 1
+                    ? $itemBranches->first()
+                    : collect([$data['branch_id'] ?? null, $fallback])->first(
+                        fn ($id) => $business->branches()->where('id', $id)->where('is_active', true)->exists()
+                    ));
 
                 // §7.7 step 1: a new customer name creates the Customer
                 $customerId = $data['customer_id'] ?? ($data['new_customer']['name'] ?? null
@@ -195,7 +211,7 @@ class SaleController extends Controller
                         'business_id' => $business->id,
                         'product_id' => $product->id,
                         'product_name' => $product->name,
-                        'branch_id' => $branchId,
+                        'branch_id' => $product->branch_id ?: $branchId,
                         'type' => 'sale',
                         'quantity_change' => -$line['quantity'],
                         'cost_price' => $line['unit_cost'],

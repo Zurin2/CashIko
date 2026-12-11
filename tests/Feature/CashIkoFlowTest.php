@@ -110,6 +110,35 @@ class CashIkoFlowTest extends TestCase
         $this->assertDatabaseCount('stock_movements', $movementsBefore + 1);
     }
 
+    public function test_owner_records_a_sale_of_a_product_from_another_branch(): void
+    {
+        $business = $this->onboard();
+        $stall = $business->branches()->where('name', 'Stall 2 - Palengke')->firstOrFail();
+
+        // On "All branches" the catalog lists every product of the business, so
+        // the cart can hold one from another branch. Saving it must not be
+        // rejected with "Some items no longer exist".
+        $stallProduct = $business->products()->create([
+            'name' => 'Stall Coke', 'unit' => 'bottle', 'quantity' => 4,
+            'cost_price' => 55, 'selling_price' => 70, 'branch_id' => $stall->id,
+            'low_stock_threshold' => 5,
+        ]);
+
+        $this->actingAs($business->owner)->post('/sales', [
+            'items' => [['product_id' => $stallProduct->id, 'quantity' => 1]],
+            'payment_type' => 'cash',
+        ])->assertRedirect('/sales')->assertSessionHasNoErrors();
+
+        $sale = Sale::latest('id')->first();
+        $this->assertSame((int) $stall->id, (int) $sale->branch_id);
+        $this->assertEqualsWithDelta(3.0, (float) $stallProduct->fresh()->quantity, 0.001);
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $stallProduct->id,
+            'branch_id' => $stall->id,
+            'type' => 'sale',
+        ]);
+    }
+
     public function test_utang_sale_creates_ledger_entry_and_payment_clears_balance(): void
     {
         $business = $this->onboard();
