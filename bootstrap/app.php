@@ -33,6 +33,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'admin' => EnsureAdmin::class,
             'staff.section' => EnsureStaffSection::class,
         ]);
+
+        // PayMongo posts server-to-server; there is no browser session or token.
+        $middleware->validateCsrfTokens(except: ['webhooks/*']);
         //
     })
     ->withExceptions(function (Exceptions $exceptions): void {

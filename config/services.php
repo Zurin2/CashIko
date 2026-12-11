@@ -46,4 +46,16 @@ return [
         'model' => env('ASSISTANT_MODEL', 'gpt-4o-mini'),
     ],
 
+    /*
+     * PayMongo checkout. `mode` stays "mock" until live keys are configured;
+     * the gateway and webhook already speak the real event shape, so switching
+     * is an env change plus the create-checkout HTTP call.
+     */
+    'paymongo' => [
+        'mode' => env('PAYMONGO_MODE', 'mock'),
+        'public_key' => env('PAYMONGO_PUBLIC_KEY'),
+        'secret_key' => env('PAYMONGO_SECRET_KEY'),
+        'webhook_secret' => env('PAYMONGO_WEBHOOK_SECRET'),
+    ],
+
 ];

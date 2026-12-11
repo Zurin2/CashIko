@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AssistantController;
+use App\Http\Controllers\BillingController;
 use App\Http\Controllers\BranchController;
 use App\Http\Controllers\DailyController;
 use App\Http\Controllers\DataController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\ExpenseCategoryController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\PayMongoWebhookController;
 use App\Http\Controllers\PhotoController;
 use App\Http\Controllers\PricingController;
 use App\Http\Controllers\ProductController;
@@ -106,9 +108,17 @@ Route::middleware(['auth', 'business', 'staff.section'])->group(function () {
     Route::post('/assistant/ask', [AssistantController::class, 'ask'])->name('assistant.ask');
     Route::post('/assistant/clear', [AssistantController::class, 'clear'])->name('assistant.clear');
 
-    // Plans + settings
+    // Plans + billing (checkout is a mock PayMongo flow until live keys exist)
     Route::get('/pricing', [PricingController::class, 'index'])->name('pricing.index');
     Route::post('/pricing', [PricingController::class, 'setPlan'])->name('pricing.plan');
+    Route::get('/billing/checkout/{plan}', [BillingController::class, 'show'])->name('billing.checkout');
+    Route::post('/billing/checkout', [BillingController::class, 'checkout'])->name('billing.pay');
+    Route::get('/billing/gateway/{payment}', [BillingController::class, 'gateway'])->name('billing.gateway');
+    Route::post('/billing/gateway/{payment}/authorize', [BillingController::class, 'authorizePayment'])->name('billing.authorize');
+    Route::post('/billing/gateway/{payment}/cancel', [BillingController::class, 'cancel'])->name('billing.cancel');
+    Route::get('/billing/receipt/{payment}', [BillingController::class, 'receipt'])->name('billing.receipt');
+    Route::post('/billing/downgrade', [BillingController::class, 'downgrade'])->name('billing.downgrade');
+    Route::post('/billing/downgrade/cancel', [BillingController::class, 'cancelDowngrade'])->name('billing.cancel-downgrade');
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/payment-methods', [SettingsController::class, 'addPaymentMethod'])->name('settings.payment-methods.add');
@@ -127,5 +137,8 @@ Route::get('/photo/{path}', [PhotoController::class, 'view'])
     ->where('path', '.*')
     ->middleware('signed')
     ->name('photo.view');
+
+// PayMongo events are server-to-server; CSRF does not apply (see bootstrap/app.php).
+Route::post('/webhooks/paymongo', PayMongoWebhookController::class)->name('webhooks.paymongo');
 
 require __DIR__.'/auth.php';

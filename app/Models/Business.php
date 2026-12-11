@@ -83,6 +83,16 @@ class Business extends Model
         return $this->hasMany(StockOption::class);
     }
 
+    public function subscriptions()
+    {
+        return $this->hasMany(Subscription::class)->latest('id');
+    }
+
+    public function payments()
+    {
+        return $this->hasMany(Payment::class)->latest('id');
+    }
+
     /** Ensure the default paid-methods exist (idempotent). Utang is a debt record, not a method. */
     /**
      * Guarantee the two methods every sale can fall back on. Anything else

@@ -90,15 +90,15 @@ class CashIkoCoverageTest extends TestCase
         $this->actingAs($business->owner)->get('/daily')->assertOk();
     }
 
-    public function test_plan_switch_writes_the_business_plan(): void
+    public function test_plan_switch_enters_checkout_instead_of_changing_plan_directly(): void
     {
         $business = $this->onboard();
         $owner = $business->owner;
 
         $this->actingAs($owner)->get('/pricing')->assertOk();
 
-        $this->post('/pricing', ['plan' => 'premium'])->assertRedirect('/pricing');
-        $this->assertSame('premium', $business->fresh()->plan);
+        $this->post('/pricing', ['plan' => 'premium'])->assertRedirect('/billing/checkout/premium');
+        $this->assertSame('basic', $business->fresh()->plan);
 
         $this->post('/pricing', ['plan' => 'free'])->assertSessionHasErrors('plan');
     }
