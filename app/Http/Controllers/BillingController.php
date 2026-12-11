@@ -18,16 +18,18 @@ class BillingController extends Controller
         abort_unless(array_key_exists($plan, config('plans.prices')), 404);
 
         $business = $request->user()->business;
+        $promo = trim((string) $request->query('promo', ''));
 
         $methods = collect(config('plans.methods'))
             ->map(fn ($method, $code) => ['code' => $code] + $method)
             ->values();
 
         return Inertia::render('Billing/Checkout', [
-            'quote' => $this->subscriptions->quote($business, $plan),
+            'quote' => $this->subscriptions->quote($business, $plan, $promo ?: null),
             'methods' => $methods,
             'summary' => $this->subscriptions->summary($business),
             'mock' => app(PayMongoGateway::class)->isMock(),
+            'promoInput' => $promo,
         ]);
     }
 
@@ -36,20 +38,34 @@ class BillingController extends Controller
         $data = $request->validate([
             'plan' => 'required|in:basic,premium',
             'method' => 'required|in:'.implode(',', array_keys(config('plans.methods'))),
+            'promo' => 'nullable|string|max:40',
         ]);
 
         $business = $request->user()->business;
-        $quote = $this->subscriptions->quote($business, $data['plan']);
+        $quote = $this->subscriptions->quote($business, $data['plan'], $data['promo'] ?? null);
 
         if ($quote['is_downgrade']) {
             return redirect()->route('pricing.index')
                 ->with('error', __('Downgrades apply at the end of your current cycle.'));
         }
 
-        $payment = $this->subscriptions->start($business, $data['plan'], $data['method']);
+        $payment = $this->subscriptions->start(
+            $business,
+            $data['plan'],
+            $data['method'],
+            $data['promo'] ?? null,
+        );
 
         if ($payment->isPaid()) {
             return redirect()->route('billing.receipt', $payment);
+        }
+
+        // A 100%-off promo does not need a gateway round-trip.
+        if ((float) $payment->amount <= 0) {
+            $paid = $this->subscriptions->apply($business, $payment, 'free_promo');
+
+            return redirect()->route('billing.receipt', $paid)
+                ->with('success', __('Promo applied. Your new plan is active.'));
         }
 
         $gateway = app(PayMongoGateway::class)->createCheckout($payment);
@@ -159,6 +175,10 @@ class BillingController extends Controller
             'currency' => $payment->currency,
             'price' => (float) $payment->price,
             'credit' => (float) $payment->credit,
+            'discount' => (float) $payment->discount,
+            'trial_days' => (int) $payment->trial_days,
+            'period_days' => (int) data_get($payment->meta, 'period_days', config('plans.period_days', 30)),
+            'promo_code' => $payment->promoCode?->code,
             'amount' => (float) $payment->amount,
             'status' => $payment->status,
             'paid_at' => $payment->paid_at?->toIso8601String(),

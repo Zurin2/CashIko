@@ -58,4 +58,14 @@ return [
         'webhook_secret' => env('PAYMONGO_WEBHOOK_SECRET'),
     ],
 
+    /*
+     * Developer panel credentials. Never committed: set the two env vars on
+     * the host, then run `php artisan superadmin:create` once. The command is
+     * idempotent, so re-running it resets the password.
+     */
+    'superadmin' => [
+        'email' => env('SUPERADMIN_EMAIL'),
+        'key' => env('SUPERADMIN_PASSWORD'),
+    ],
+
 ];

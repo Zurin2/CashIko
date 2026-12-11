@@ -8,6 +8,7 @@ use App\Models\Subscription;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Prorated plan changes.
@@ -16,9 +17,12 @@ use Illuminate\Support\Str;
  * the unused value of the active period, then resets the cycle to "now". The
  * old subscription row is closed, never edited, so every receipt stays
  * explainable. Downgrades are scheduled and applied when the paid period ends.
+ * Promo discounts come off the net amount and can add free days to the period.
  */
 class SubscriptionService
 {
+    public function __construct(private PromoService $promos) {}
+
     public function price(string $plan): float
     {
         return (float) config("plans.prices.$plan", 0);
@@ -60,7 +64,7 @@ class SubscriptionService
      * Read-only checkout preview. Never writes; the payment page calls this
      * before the owner confirms.
      */
-    public function quote(Business $business, string $plan): array
+    public function quote(Business $business, string $plan, ?string $promoCode = null): array
     {
         $active = $this->active($business);
         $price = $this->price($plan);
@@ -76,7 +80,22 @@ class SubscriptionService
             $credit = $this->credit($active, $now);
         }
 
-        $due = round(max(0, $price - $credit), 2);
+        $net = round(max(0, $price - $credit), 2);
+
+        // A renewal buys the period after the current one; paying early must
+        // not throw away the days already paid for. An upgrade starts now.
+        $startsAt = $now->copy();
+        if ($isRenewal && $active && $active->current_period_end->isFuture()) {
+            $startsAt = $active->current_period_end->copy();
+        }
+
+        // The promo discount applies to the net amount, never to money already
+        // credited back as unused time.
+        $resolved = $this->promos->resolve($business, $promoCode);
+        $discount = $resolved['promo'] ? $resolved['promo']->discountFor($net) : 0.0;
+        $bonusDays = (int) ($resolved['promo']?->trial_days ?? 0);
+        $due = round(max(0, $net - $discount), 2);
+        $ends = $startsAt->copy()->addDays($this->periodDays() + $bonusDays);
 
         return [
             'plan' => $plan,
@@ -84,13 +103,19 @@ class SubscriptionService
             'currency' => config('plans.currency', 'PHP'),
             'price' => round($price, 2),
             'credit' => $credit,
+            'net' => $net,
+            'discount' => $discount,
             'due' => $due,
             'period_days' => $this->periodDays(),
-            'starts_at' => $now->toDateString(),
-            'ends_at' => $now->copy()->addDays($this->periodDays())->toDateString(),
+            'bonus_days' => $bonusDays,
+            'starts_at' => $startsAt->toDateString(),
+            'ends_at' => $ends->toDateString(),
             'remaining_days' => $active ? max(0, (int) ceil($now->diffInSeconds($active->current_period_end, false) / 86400)) : 0,
             'is_renewal' => $isRenewal,
             'is_downgrade' => $isDowngrade,
+            'promo' => $this->promos->props($resolved['promo'], $discount),
+            'promo_error' => $resolved['error'],
+            'promo_code' => $resolved['code'],
             'active' => $active ? $this->subscriptionProps($active) : null,
         ];
     }
@@ -100,9 +125,14 @@ class SubscriptionService
      * "this user, this active period, this plan", so a retry or double-click
      * returns the same pending payment instead of charging twice.
      */
-    public function start(Business $business, string $plan, string $method): Payment
+    public function start(Business $business, string $plan, string $method, ?string $promoCode = null): Payment
     {
-        $quote = $this->quote($business, $plan);
+        $quote = $this->quote($business, $plan, $promoCode);
+
+        if ($quote['promo_error']) {
+            throw ValidationException::withMessages(['promo' => $quote['promo_error']]);
+        }
+
         $active = $this->active($business);
 
         $key = sha1(implode('|', [
@@ -127,14 +157,20 @@ class SubscriptionService
             'currency' => $quote['currency'],
             'price' => $quote['price'],
             'credit' => $quote['credit'],
+            'discount' => $quote['discount'],
+            'trial_days' => $quote['bonus_days'],
+            'promo_code_id' => $quote['promo']['id'] ?? null,
             'amount' => $quote['due'],
             'status' => 'pending',
             'subscription_id' => null,
             'paid_at' => null,
             'meta' => [
                 'period_days' => $quote['period_days'],
+                'bonus_days' => $quote['bonus_days'],
+                'promo_code' => $quote['promo']['code'] ?? null,
                 'starts_at' => $quote['starts_at'],
                 'ends_at' => $quote['ends_at'],
+                'is_renewal' => $quote['is_renewal'],
                 'previous_subscription_id' => $active?->id,
             ],
         ];
@@ -161,7 +197,7 @@ class SubscriptionService
         // is not mislabelled as "upgraded" (and so its downgrade lands).
         $this->sync($business);
 
-        return DB::transaction(function () use ($business, $payment, $gatewayRef) {
+        $paid = DB::transaction(function () use ($business, $payment, $gatewayRef) {
             $locked = Payment::query()->whereKey($payment->getKey())->lockForUpdate()->firstOrFail();
 
             if ($locked->status === 'paid') {
@@ -169,13 +205,22 @@ class SubscriptionService
             }
 
             $now = now();
+            $meta = $locked->meta ?: [];
+            $isRenewal = (bool) ($meta['is_renewal'] ?? false);
 
             $active = $business->subscriptions()
                 ->where('status', 'active')
                 ->lockForUpdate()
                 ->first();
 
+            // A renewal extends from the paid period's end; an upgrade resets
+            // the cycle to now because the unused value was credited.
+            $start = $now->copy();
             if ($active) {
+                if ($isRenewal && $active->current_period_end->isFuture()) {
+                    $start = $active->current_period_end->copy();
+                }
+
                 $active->update(['status' => 'upgraded', 'ended_at' => $now]);
             }
 
@@ -183,13 +228,12 @@ class SubscriptionService
                 'plan' => $locked->plan,
                 'price' => $locked->price,
                 'status' => 'active',
-                'current_period_start' => $now,
-                'current_period_end' => $now->copy()->addDays($this->periodDays()),
+                'current_period_start' => $start,
+                'current_period_end' => $start->copy()->addDays($this->periodDays() + (int) $locked->trial_days),
             ]);
 
             $business->update(['plan' => $locked->plan]);
 
-            $meta = $locked->meta ?: [];
             $meta['applied_at'] = $now->toIso8601String();
 
             $locked->update([
@@ -202,6 +246,12 @@ class SubscriptionService
 
             return $locked->fresh();
         });
+
+        // Count the promo only after money is confirmed (or a free promo is
+        // applied). Repeating this is a no-op.
+        $this->promos->redeem($business, $paid);
+
+        return $paid;
     }
 
     /** Downgrades take effect at period end; the paid plan stays until then. */

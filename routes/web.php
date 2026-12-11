@@ -19,6 +19,7 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\StockOptionController;
 use App\Http\Controllers\SuperadminController;
+use App\Http\Controllers\SuperadminPromoController;
 use App\Http\Controllers\UtangController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
@@ -129,8 +130,12 @@ Route::middleware(['auth', 'business', 'staff.section'])->group(function () {
     Route::get('/more', fn () => Inertia::render('More/Index'))->name('more');
 });
 
-Route::middleware(['auth'])->group(function () {
-    Route::get('/superadmin', [SuperadminController::class, 'index'])->name('superadmin.index');
+Route::middleware(['auth', 'superadmin'])->prefix('superadmin')->name('superadmin.')->group(function () {
+    Route::get('/', [SuperadminController::class, 'index'])->name('index');
+    Route::post('/promos', [SuperadminPromoController::class, 'store'])->name('promos.store');
+    Route::put('/promos/{promo}', [SuperadminPromoController::class, 'update'])->name('promos.update');
+    Route::post('/promos/{promo}/toggle', [SuperadminPromoController::class, 'toggle'])->name('promos.toggle');
+    Route::delete('/promos/{promo}', [SuperadminPromoController::class, 'destroy'])->name('promos.destroy');
 });
 
 Route::get('/photo/{path}', [PhotoController::class, 'view'])

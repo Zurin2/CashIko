@@ -5,28 +5,25 @@ namespace App\Http\Controllers;
 use App\Models\Business;
 use App\Models\Expense;
 use App\Models\Product;
+use App\Models\PromoCode;
 use App\Models\Sale;
 use App\Models\User;
 use App\Models\UtangEntry;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 
 /**
- * Superadmin (§11.2, §8.16): service-role pattern from the spec becomes a
- * Blade-free gate — a user must be is_superadmin && role "admin"; queries
- * run without the RLS filter because this is the one cross-business view.
+ * Superadmin (§11.2, §8.16): cross-business view for developers. The route is
+ * gated by the EnsureSuperadmin middleware; this controller assumes an
+ * authorized caller.
  */
 class SuperadminController extends Controller
 {
     public function index(Request $request)
     {
-        if (! Gate::allows('view-superadmin', $request->user())) {
-            return Inertia::render('Superadmin/Index', ['forbidden' => true]);
-        }
-
         $users = User::orderByDesc('created_at')->get();
         $businesses = Business::with(['branches', 'owner'])->orderByDesc('created_at')->get();
+        $promos = PromoCode::orderByDesc('created_at')->get();
         $sales = Sale::all();
         $products = Product::all();
         $utang = UtangEntry::all();
@@ -62,7 +59,6 @@ class SuperadminController extends Controller
         })->sortByDesc('sales_total')->values();
 
         return Inertia::render('Superadmin/Index', [
-            'forbidden' => false,
             'users' => $users->map(function ($u) use ($businesses) {
                 $business = $businesses->firstWhere('user_id', $u->id);
 
@@ -76,6 +72,18 @@ class SuperadminController extends Controller
                 ];
             }),
             'businesses' => $businessStats,
+            'promos' => $promos->map(fn ($p) => [
+                'id' => $p->id,
+                'code' => $p->code,
+                'description' => $p->description,
+                'discount_type' => $p->discount_type,
+                'discount_value' => (float) $p->discount_value,
+                'trial_days' => (int) $p->trial_days,
+                'max_redemptions' => $p->max_redemptions,
+                'redemptions_count' => (int) $p->redemptions_count,
+                'ends_at' => $p->ends_at?->toDateString(),
+                'is_active' => (bool) $p->is_active,
+            ]),
             'totals' => [
                 'users' => $users->count(),
                 'businesses' => $businesses->count(),

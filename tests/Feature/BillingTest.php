@@ -125,6 +125,38 @@ class BillingTest extends TestCase
         $this->assertSame(189.1, $quote['due']);
     }
 
+    public function test_renewal_extends_from_the_current_period_end_instead_of_resetting_it(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-11 09:00:00'));
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $old = $this->subscription($business, 'premium', now()->copy()->subDays(15), now()->copy()->addDays(15), 199.0);
+
+        $quote = app(SubscriptionService::class)->quote($business->fresh(), 'premium');
+
+        $this->assertSame(0.0, $quote['credit']);
+        $this->assertSame(199.0, $quote['due']);
+        $this->assertSame(now()->copy()->addDays(15)->toDateString(), $quote['starts_at']);
+        $this->assertSame(now()->copy()->addDays(45)->toDateString(), $quote['ends_at']);
+
+        $this->actingAs($business->owner)
+            ->post('/billing/checkout', ['plan' => 'premium', 'method' => 'gcash'])
+            ->assertRedirect();
+
+        $payment = Payment::query()->firstOrFail();
+
+        $this->actingAs($business->owner)
+            ->post("/billing/gateway/{$payment->id}/authorize")
+            ->assertRedirect("/billing/receipt/{$payment->id}");
+
+        $new = $business->subscriptions()->where('status', 'active')->firstOrFail();
+        $this->assertSame('premium', $new->plan);
+        $this->assertTrue($new->current_period_start->equalTo(now()->copy()->addDays(15)));
+        $this->assertTrue($new->current_period_end->equalTo(now()->copy()->addDays(45)));
+        $this->assertSame('upgraded', $old->fresh()->status);
+    }
+
     public function test_downgrade_is_scheduled_and_applied_at_the_end_of_the_cycle(): void
     {
         $this->travelTo(Carbon::parse('2026-12-11 09:00:00'));

@@ -9,7 +9,6 @@ use App\Models\Sale;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Testing\File;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
@@ -217,13 +216,10 @@ class CashIkoCoverageTest extends TestCase
         $business = $this->onboard();
         $owner = $business->owner;
 
-        $this->actingAs($owner);
-        $this->assertFalse(Gate::allows('view-superadmin', $owner));
-        $this->get('/superadmin')->assertOk();
+        $this->actingAs($owner)->get('/superadmin')->assertForbidden();
 
         $owner->update(['is_superadmin' => true]);
-        $this->assertTrue(Gate::allows('view-superadmin', $owner->fresh()));
-        $this->get('/superadmin')->assertOk();
+        $this->actingAs($owner->fresh())->get('/superadmin')->assertOk();
     }
 
     public function test_product_photo_uploads_and_is_served_by_signed_url(): void

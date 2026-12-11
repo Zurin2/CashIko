@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureBusinessExists;
 use App\Http\Middleware\EnsureStaffSection;
+use App\Http\Middleware\EnsureSuperadmin;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
@@ -32,6 +33,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'business' => EnsureBusinessExists::class,
             'admin' => EnsureAdmin::class,
             'staff.section' => EnsureStaffSection::class,
+            'superadmin' => EnsureSuperadmin::class,
         ]);
 
         // PayMongo posts server-to-server; there is no browser session or token.

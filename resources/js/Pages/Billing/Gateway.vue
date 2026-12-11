@@ -52,7 +52,8 @@ const cancel = () => {
       <p class="text-[11px] font-bold uppercase tracking-widest text-slate-500">{{ t('Amount to pay') }}</p>
       <p class="mt-1 text-4xl font-extrabold tracking-tight">{{ peso(payment.amount) }}</p>
       <p class="mt-1 text-sm text-slate-500">
-        {{ t('CashIko') }} · {{ t(payment.plan === 'premium' ? 'Premium' : 'Basic') }} · {{ t('30 days') }}
+        {{ t('CashIko') }} · {{ t(payment.plan === 'premium' ? 'Premium' : 'Basic') }} ·
+        {{ t('{count} days', { count: (payment.period_days || 30) + (payment.trial_days || 0) }) }}
       </p>
 
       <section class="mt-6 rounded-xl border border-slate-200 bg-white p-5">
@@ -75,6 +76,17 @@ const cancel = () => {
           <div v-if="payment.credit > 0" class="flex justify-between gap-4">
             <dt class="text-slate-500">{{ t('Unused-time credit') }}</dt>
             <dd class="font-semibold text-emerald-700">−{{ peso(payment.credit) }}</dd>
+          </div>
+          <div v-if="payment.discount > 0" class="flex justify-between gap-4">
+            <dt class="text-slate-500">
+              {{ t('Promo discount') }}
+              <span v-if="payment.promo_code" class="text-[11px] text-slate-400">{{ payment.promo_code }}</span>
+            </dt>
+            <dd class="font-semibold text-emerald-700">−{{ peso(payment.discount) }}</dd>
+          </div>
+          <div v-if="payment.trial_days > 0" class="flex justify-between gap-4">
+            <dt class="text-slate-500">{{ t('Free days from promo') }}</dt>
+            <dd class="font-semibold text-slate-700">+{{ payment.trial_days }} {{ t('days') }}</dd>
           </div>
           <div class="flex justify-between gap-4 border-t border-slate-200 pt-2">
             <dt class="font-bold">{{ t('Total') }}</dt>

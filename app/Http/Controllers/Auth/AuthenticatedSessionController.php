@@ -33,6 +33,11 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        // Developers land on the panel; shops land on their dashboard.
+        if ($request->user()->is_superadmin && ! $request->session()->has('url.intended')) {
+            return redirect()->route('superadmin.index');
+        }
+
         return redirect()->intended(route('home', absolute: false));
     }
 

@@ -93,6 +93,11 @@ class Business extends Model
         return $this->hasMany(Payment::class)->latest('id');
     }
 
+    public function promoRedemptions()
+    {
+        return $this->hasMany(PromoRedemption::class);
+    }
+
     /** Ensure the default paid-methods exist (idempotent). Utang is a debt record, not a method. */
     /**
      * Guarantee the two methods every sale can fall back on. Anything else

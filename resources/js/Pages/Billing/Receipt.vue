@@ -39,12 +39,23 @@ const planLabel = (plan) => t(plan === 'premium' ? 'Premium' : 'Basic')
 
         <dl class="mt-4 space-y-2.5 text-sm">
           <div class="flex justify-between gap-4">
-            <dt class="text-forest-muted">{{ planLabel(payment.plan) }} · {{ t('30 days') }}</dt>
+            <dt class="text-forest-muted">{{ planLabel(payment.plan) }}</dt>
             <dd class="font-semibold text-forest-dark">{{ peso(payment.price) }}</dd>
           </div>
           <div v-if="payment.credit > 0" class="flex justify-between gap-4">
             <dt class="text-forest-muted">{{ t('Unused-time credit') }}</dt>
             <dd class="font-semibold text-emerald-700">−{{ peso(payment.credit) }}</dd>
+          </div>
+          <div v-if="payment.discount > 0" class="flex justify-between gap-4">
+            <dt class="text-forest-muted">
+              {{ t('Promo discount') }}
+              <span v-if="payment.promo_code" class="block text-[11px]">{{ payment.promo_code }}</span>
+            </dt>
+            <dd class="font-semibold text-emerald-700">−{{ peso(payment.discount) }}</dd>
+          </div>
+          <div v-if="payment.trial_days > 0" class="flex justify-between gap-4">
+            <dt class="text-forest-muted">{{ t('Free days from promo') }}</dt>
+            <dd class="font-semibold text-forest">+{{ payment.trial_days }} {{ t('days') }}</dd>
           </div>
           <div class="flex justify-between gap-4 border-t border-warm pt-3">
             <dt class="font-bold text-forest-dark">{{ t('Amount paid') }}</dt>

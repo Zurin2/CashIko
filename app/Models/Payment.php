@@ -14,14 +14,16 @@ use Illuminate\Database\Eloquent\Model;
 class Payment extends Model
 {
     protected $fillable = [
-        'business_id', 'subscription_id', 'reference', 'gateway', 'gateway_ref',
+        'business_id', 'subscription_id', 'promo_code_id', 'reference', 'gateway', 'gateway_ref',
         'idempotency_key', 'plan', 'method', 'currency',
-        'price', 'credit', 'amount', 'status', 'meta', 'paid_at',
+        'price', 'credit', 'discount', 'trial_days', 'amount', 'status', 'meta', 'paid_at',
     ];
 
     protected $casts = [
         'price' => 'float',
         'credit' => 'float',
+        'discount' => 'float',
+        'trial_days' => 'integer',
         'amount' => 'float',
         'meta' => 'array',
         'paid_at' => 'datetime',
@@ -35,6 +37,11 @@ class Payment extends Model
     public function subscription()
     {
         return $this->belongsTo(Subscription::class);
+    }
+
+    public function promoCode()
+    {
+        return $this->belongsTo(PromoCode::class);
     }
 
     public function isPaid(): bool
