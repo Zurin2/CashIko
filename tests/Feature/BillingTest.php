@@ -388,4 +388,38 @@ class BillingTest extends TestCase
                 ->where('billing.subscription.ends_at', now()->copy()->addDays(30)->toDateString())
                 ->where('billing.scheduled_plan', null));
     }
+
+    public function test_buying_again_after_a_reset_starts_a_new_gateway_not_the_old_receipt(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-11 09:00:00'));
+
+        $business = $this->onboard();
+
+        // First purchase, no promo: pay Basic through the gateway.
+        $this->actingAs($business->owner)
+            ->post('/billing/checkout', ['plan' => 'basic', 'method' => 'gcash'])
+            ->assertRedirect();
+        $first = Payment::query()->where('status', 'pending')->firstOrFail();
+        $this->actingAs($business->owner)
+            ->post("/billing/gateway/{$first->id}/authorize")
+            ->assertRedirect("/billing/receipt/{$first->id}");
+        $this->assertSame('paid', $first->fresh()->status);
+
+        // Reset back to Basic, then buy the same plan again.
+        $this->actingAs($business->owner)->post('/billing/plan/reset')->assertRedirect('/settings');
+
+        $this->actingAs($business->owner)
+            ->post('/billing/checkout', ['plan' => 'basic', 'method' => 'gcash'])
+            ->assertRedirect();
+
+        $second = Payment::query()->where('status', 'pending')->firstOrFail();
+
+        $this->assertNotSame($first->id, $second->id);
+        $this->assertSame(99.0, $second->amount);
+
+        $this->actingAs($business->owner)
+            ->get("/billing/gateway/{$second->id}")
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Billing/Gateway'));
+    }
 }

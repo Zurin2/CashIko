@@ -122,8 +122,10 @@ class SubscriptionService
 
     /**
      * Starts (or resumes) a checkout. The idempotency key is stable for
-     * "this user, this active period, this plan", so a retry or double-click
-     * returns the same pending payment instead of charging twice.
+     * "this business, this billing cycle, this plan", so a retry or double-click
+     * returns the same pending payment instead of charging twice. When no period
+     * is active, the most recent subscription anchors the key: a paid row from a
+     * closed cycle (expired, reset) can never be replayed as the next checkout.
      */
     public function start(Business $business, string $plan, string $method, ?string $promoCode = null): Payment
     {
@@ -135,9 +137,13 @@ class SubscriptionService
 
         $active = $this->active($business);
 
+        $cycleAnchor = $active?->id
+            ?? $business->subscriptions()->latest('id')->value('id')
+            ?? 'none';
+
         $key = sha1(implode('|', [
             $business->user_id,
-            $active?->id ?? 'none',
+            $cycleAnchor,
             $active?->current_period_end?->getTimestamp() ?? '0',
             $plan,
         ]));
