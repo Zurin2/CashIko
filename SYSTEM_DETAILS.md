@@ -20,6 +20,7 @@ A complete overview of how CashIko works, its core features, and its parts.
 * **Reports & Daily Summary:** View total daily sales, profit margins, top-selling items, and recent shop activities.
 * **Multi-Branch Support:** Manage more than one branch location under a single business account.
 * **AI Business Assistant:** In-app chat assistant that provides shop advice, answers questions, and summarizes daily business numbers.
+* **Plans & Billing (mock PayMongo):** Basic/Premium subscriptions with prorated upgrades, promo codes, receipts, and a Settings *Reset plan* action that drops to Basic immediately — any new subscription goes through checkout again.
 * **Superadmin Area:** Manage registered businesses, subscription plans (Basic, Premium), and system status.
 
 ---

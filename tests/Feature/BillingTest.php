@@ -305,4 +305,87 @@ class BillingTest extends TestCase
         $this->assertSame('maya', $retry->method);
         $this->assertSame(1, Payment::query()->count());
     }
+
+    public function test_settings_reset_drops_to_basic_now_and_closes_the_paid_period(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-11 09:00:00'));
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $old = $this->subscription($business, 'premium', now(), now()->copy()->addDays(30), 199.0);
+        $old->update(['scheduled_plan' => 'basic']);
+
+        // An abandoned checkout must not survive the reset.
+        $this->actingAs($business->owner)
+            ->post('/billing/checkout', ['plan' => 'premium', 'method' => 'gcash'])
+            ->assertRedirect();
+        $pending = Payment::query()->firstOrFail();
+
+        $this->actingAs($business->owner)
+            ->post('/billing/plan/reset')
+            ->assertRedirect('/settings')
+            ->assertSessionHas('success');
+
+        $business->refresh();
+        $this->assertSame('basic', $business->plan);
+        $this->assertSame('canceled', $old->fresh()->status);
+        $this->assertTrue($old->fresh()->ended_at->equalTo(now()));
+        $this->assertNull($old->fresh()->scheduled_plan);
+        $this->assertSame('canceled', $pending->fresh()->status);
+        $this->assertSame(0, $business->subscriptions()->where('status', 'active')->count());
+    }
+
+    public function test_resubscribing_after_a_reset_goes_through_checkout_and_payment(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-11 09:00:00'));
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $this->subscription($business, 'premium', now()->copy()->subDays(10), now()->copy()->addDays(20), 199.0);
+
+        $this->actingAs($business->owner)->post('/billing/plan/reset')->assertRedirect('/settings');
+
+        // No free reactivation: a reset plan pays full price through checkout.
+        $this->actingAs($business->owner)
+            ->get('/billing/checkout/premium')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('quote.credit', fn ($value) => (float) $value === 0.0)
+                ->where('quote.due', fn ($value) => (float) $value === 199.0));
+
+        $this->actingAs($business->owner)
+            ->post('/billing/checkout', ['plan' => 'premium', 'method' => 'gcash'])
+            ->assertRedirect();
+
+        $this->assertSame('basic', $business->fresh()->plan);
+
+        $payment = Payment::query()->where('status', 'pending')->firstOrFail();
+        $this->assertSame(199.0, $payment->amount);
+
+        $this->actingAs($business->owner)
+            ->post("/billing/gateway/{$payment->id}/authorize")
+            ->assertRedirect("/billing/receipt/{$payment->id}");
+
+        $this->assertSame('premium', $business->fresh()->plan);
+        $this->assertSame('premium', $business->subscriptions()->where('status', 'active')->firstOrFail()->plan);
+    }
+
+    public function test_settings_page_exposes_the_current_plan_for_the_reset_card(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-11 09:00:00'));
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $this->subscription($business, 'premium', now(), now()->copy()->addDays(30), 199.0);
+
+        $this->actingAs($business->owner)
+            ->get('/settings')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Settings/Index')
+                ->where('billing.plan', 'premium')
+                ->where('billing.subscription.plan', 'premium')
+                ->where('billing.subscription.ends_at', now()->copy()->addDays(30)->toDateString())
+                ->where('billing.scheduled_plan', null));
+    }
 }

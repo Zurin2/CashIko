@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\PaymentMethod;
+use App\Services\Billing\SubscriptionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -11,15 +12,21 @@ use Inertia\Inertia;
 /** Settings (§8.14): profile, utang defaults, inventory, language + payment methods. */
 class SettingsController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, SubscriptionService $subscriptions)
     {
         $business = $request->user()->business;
         $business->ensurePaymentMethods();
+        $summary = $subscriptions->summary($business);
 
         return Inertia::render('Settings/Index', [
             'paymentMethods' => $business->paymentMethods()->get()->map(
                 fn (PaymentMethod $m) => $this->methodPayload($m)
             ),
+            'billing' => [
+                'plan' => $business->plan,
+                'subscription' => $summary['subscription'],
+                'scheduled_plan' => $summary['scheduled_plan'],
+            ],
         ]);
     }
 

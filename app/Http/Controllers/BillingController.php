@@ -159,6 +159,15 @@ class BillingController extends Controller
         return redirect()->route('pricing.index')->with('success', __('Downgrade canceled. Your plan stays as it is.'));
     }
 
+    /** Settings action: reset to Basic now. Subscribing again goes through checkout. */
+    public function resetPlan(Request $request)
+    {
+        $this->subscriptions->resetPlan($request->user()->business);
+
+        return redirect()->to('/settings')
+            ->with('success', __('Plan reset to Basic. Subscribe again through checkout when you are ready.'));
+    }
+
     private function owned(Request $request, Payment $payment): void
     {
         abort_unless($payment->business_id === $request->user()->business?->id, 404);

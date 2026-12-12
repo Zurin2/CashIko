@@ -280,6 +280,37 @@ class SubscriptionService
     }
 
     /**
+     * Settings "Reset plan": drop to Basic now instead of at cycle end.
+     *
+     * The paid period is closed for audit, any scheduled change is cleared,
+     * and abandoned checkouts are canceled so the only way back to a paid plan
+     * is a fresh checkout. Remaining paid days are forfeited by design — the
+     * confirmation on the Settings page spells that out.
+     */
+    public function resetPlan(Business $business): void
+    {
+        $this->sync($business);
+
+        DB::transaction(function () use ($business) {
+            $now = now();
+
+            $business->subscriptions()
+                ->where('status', 'active')
+                ->update([
+                    'status' => 'canceled',
+                    'ended_at' => $now,
+                    'scheduled_plan' => null,
+                ]);
+
+            $business->payments()
+                ->where('status', 'pending')
+                ->update(['status' => 'canceled']);
+
+            $business->update(['plan' => 'basic']);
+        });
+    }
+
+    /**
      * Lazy cycle-end processing: apply a scheduled downgrade, or let a lapsed
      * subscription fall back to Basic. Renovation is not auto-charged in the
      * mock flow, so the presentation never invents a payment.

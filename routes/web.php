@@ -120,6 +120,8 @@ Route::middleware(['auth', 'business', 'staff.section'])->group(function () {
     Route::get('/billing/receipt/{payment}', [BillingController::class, 'receipt'])->name('billing.receipt');
     Route::post('/billing/downgrade', [BillingController::class, 'downgrade'])->name('billing.downgrade');
     Route::post('/billing/downgrade/cancel', [BillingController::class, 'cancelDowngrade'])->name('billing.cancel-downgrade');
+    // Owner-only reset from Settings; a paid plan is re-entered through checkout.
+    Route::post('/billing/plan/reset', [BillingController::class, 'resetPlan'])->middleware('admin')->name('billing.reset');
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
     Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
     Route::post('/settings/payment-methods', [SettingsController::class, 'addPaymentMethod'])->name('settings.payment-methods.add');

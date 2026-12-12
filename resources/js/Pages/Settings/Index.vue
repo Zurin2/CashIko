@@ -1,8 +1,8 @@
 <script setup>
 /** Settings (§8.14) + More page entry data tools. */
 import { computed, ref, watch } from 'vue'
-import { Head, router, usePage } from '@inertiajs/vue3'
-import { Plus, QrCode, RefreshCcw, ShieldCheck, LogOut, Trash2 } from 'lucide-vue-next'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
+import { Crown, Plus, QrCode, RefreshCcw, ShieldCheck, LogOut, Trash2 } from 'lucide-vue-next'
 import AppLayout from '@/Layouts/AppLayout.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import Sheet from '@/Components/Sheet.vue'
@@ -76,6 +76,33 @@ const page = usePage()
 const serverMethods = computed(() => page.props.paymentMethods || [])
 const methods = ref([])
 watch(serverMethods, (v) => { methods.value = v.map((m) => ({ ...m })) }, { immediate: true, deep: false })
+
+// --- Plan & billing: reset is confirmed, re-subscribing goes through checkout ---
+const billing = computed(() => page.props.billing || {
+  plan: business.plan,
+  subscription: null,
+  scheduled_plan: null,
+})
+const planName = computed(() => t(billing.value.plan === 'premium' ? 'Premium' : 'Basic'))
+const canResetPlan = computed(() => billing.value.plan === 'premium' || Boolean(billing.value.subscription))
+const billingStatus = computed(() => {
+  const sub = billing.value.subscription
+  if (billing.value.scheduled_plan) {
+    return t('{plan} starts on {date}.', {
+      plan: t(billing.value.scheduled_plan === 'premium' ? 'Premium' : 'Basic'),
+      date: sub?.ends_at || '',
+    })
+  }
+  if (sub) return t('Active until {date}.', { date: sub.ends_at })
+  return t('No active billing.')
+})
+
+const askResetPlan = () => (pending.value = {
+  title: t('Reset your plan?'),
+  message: t('You drop to Basic right away. Paid days left are not refunded, and Premium comes back only by subscribing through checkout.'),
+  confirmLabel: t('Reset to Basic'),
+  run: () => router.post(route('billing.reset')),
+})
 
 const addLabel = ref('')
 const adding = ref(false)
@@ -187,6 +214,33 @@ const removeMethod = (m) =>
       <button class="h-12 w-full rounded-xl bg-forest font-semibold text-white active:scale-[0.98] disabled:opacity-40" :disabled="saving" @click="save">
         {{ saving ? t('Saving…') : t('Save settings') }}
       </button>
+
+      <section class="rounded-2xl border border-warm bg-white p-4 shadow-card">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="text-sm font-bold text-forest-dark">{{ t('Plan & Billing') }}</h2>
+            <p class="mt-1 text-sm font-semibold text-forest-dark">{{ planName }}</p>
+            <p class="text-[11px] leading-relaxed text-forest-muted">{{ billingStatus }}</p>
+          </div>
+          <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-cream text-forest">
+            <Crown class="h-4 w-4" />
+          </span>
+        </div>
+
+        <div class="mt-3 flex flex-wrap gap-2">
+          <Link
+            :href="route('pricing.index')"
+            class="flex h-10 items-center justify-center rounded-xl border border-forest px-4 text-xs font-bold text-forest transition-colors duration-150 hover:bg-cream/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-forest/40"
+          >{{ t('View plans') }}</Link>
+          <button
+            v-if="canResetPlan"
+            type="button"
+            class="flex h-10 items-center justify-center rounded-xl border border-red-200 px-4 text-xs font-bold text-red-600 transition-colors duration-150 hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
+            @click="askResetPlan"
+          >{{ t('Reset plan') }}</button>
+        </div>
+        <p class="mt-2 text-[11px] text-forest-muted">{{ t('Subscribing or upgrading always goes through checkout.') }}</p>
+      </section>
 
       <section class="rounded-2xl border border-warm bg-white p-4 shadow-card">
         <h2 class="mb-1 text-sm font-bold text-forest-dark">{{ t('Payment Methods + QR') }}</h2>
