@@ -8,6 +8,7 @@ use App\Models\Sale;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Testing\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -461,6 +462,38 @@ class CashIkoFlowTest extends TestCase
         $this->assertStringContainsString('I am CashIko', $service->answer($business->fresh(), 'who are you?'));
         $this->assertStringContainsString('welcome', $service->answer($business->fresh(), 'thanks!'));
         $this->assertStringContainsString('how can i help', mb_strtolower($service->answer($business->fresh(), 'hi')));
+    }
+
+    public function test_assistant_uses_gemini_api_key_for_open_ended_questions(): void
+    {
+        config([
+            'services.gemini.key' => 'test-gemini-key',
+            'services.gemini.model' => 'gemini-3.8-flash',
+            'services.assistant.url' => null,
+            'services.assistant.key' => null,
+        ]);
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [
+                        ['text' => 'internal reasoning', 'thought' => true],
+                        ['text' => 'Gemini answer from store data.'],
+                    ]],
+                ]],
+            ]),
+        ]);
+
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $service = app(\App\Services\AssistantService::class);
+
+        $answer = $service->answer($business->fresh(), 'Should I run a loyalty promo for regular customers?');
+
+        $this->assertSame('Gemini answer from store data.', $answer);
+        Http::assertSent(fn ($request) => str_contains($request->url(), 'gemini-3.8-flash:generateContent')
+            && $request->hasHeader('x-goog-api-key', 'test-gemini-key')
+            && ($request['generationConfig']['maxOutputTokens'] ?? null) === 256);
     }
 
     public function test_maya_can_be_deleted_for_good_but_cash_and_gcash_cannot(): void

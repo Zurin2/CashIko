@@ -880,9 +880,9 @@ class AssistantService
 
         $models = array_unique(array_filter([
             config('services.gemini.model'),
-            'gemini-2.5-flash',
-            'gemini-2.0-flash',
-            'gemini-1.5-flash',
+            'gemini-3.8-flash',
+            'gemini-3.6-flash',
+            'gemini-3.5-flash-lite',
         ]));
 
         foreach ($models as $model) {
@@ -908,11 +908,21 @@ class AssistantService
                                 ],
                             ],
                         ],
+                        'generationConfig' => [
+                            'maxOutputTokens' => 256,
+                            'temperature' => 0.2,
+                        ],
                     ]);
 
                 if ($response->successful()) {
-                    $content = $response->json('candidates.0.content.parts.0.text');
-                    if ($content) {
+                    // Gemini 3.x can return thought parts first; keep only the answer text.
+                    $parts = $response->json('candidates.0.content.parts', []);
+                    $content = collect($parts)
+                        ->reject(fn ($part) => ! empty($part['thought']))
+                        ->pluck('text')
+                        ->filter()
+                        ->implode('');
+                    if ($content !== '') {
                         return trim($content);
                     }
                 }
@@ -931,6 +941,8 @@ class AssistantService
                 ->timeout(30)
                 ->post(rtrim(config('services.assistant.url'), '/').'/chat/completions', [
                     'model' => config('services.assistant.model', 'gpt-4o-mini'),
+                    'max_tokens' => 256,
+                    'temperature' => 0.2,
                     'messages' => [
                         ['role' => 'system', 'content' => $this->systemPrompt($language)],
                         ['role' => 'user', 'content' => "Business data JSON:\n".json_encode($context)."\n\nQuestion: {$question}"],

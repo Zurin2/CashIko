@@ -82,7 +82,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.8-flash
 
 # Uncomment when the app starts dispatching jobs (reminders, trial expiry).
 # A worker is a separate paid instance (~$7/mo).
