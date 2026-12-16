@@ -16,7 +16,9 @@ class AssistantController extends Controller
             return redirect()->to('/pricing')->with('error', __('Premium feature.'));
         }
 
-        $messages = $business->chatMessages()->orderBy('created_at')->get()->map(
+        // created_at has second precision, so a question and its answer share a
+        // timestamp; id breaks the tie and keeps the question above the answer.
+        $messages = $business->chatMessages()->orderBy('created_at')->orderBy('id')->get()->map(
             fn ($m) => ['role' => $m->role, 'content' => $m->content, 'id' => $m->id]
         );
 

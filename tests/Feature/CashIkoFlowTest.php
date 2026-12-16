@@ -373,6 +373,23 @@ class CashIkoFlowTest extends TestCase
         $this->assertSame(0, $business->chatMessages()->count());
     }
 
+    public function test_assistant_history_keeps_each_question_above_its_answer(): void
+    {
+        $business = $this->onboard();
+        $business->update(['plan' => 'premium']);
+        $business->chatMessages()->createMany([
+            ['role' => 'user', 'content' => 'test'],
+            ['role' => 'assistant', 'content' => 'CashIko is working.'],
+        ]);
+
+        $this->actingAs($business->owner)
+            ->get('/assistant')
+            ->assertInertia(fn ($page) => $page
+                ->component('Assistant/Index')
+                ->where('messages.0.role', 'user')
+                ->where('messages.1.role', 'assistant'));
+    }
+
     public function test_assistant_answers_in_english_by_default_and_filipino_when_switched(): void
     {
         config(['services.gemini.key' => null, 'services.assistant.url' => null, 'services.assistant.key' => null]);
